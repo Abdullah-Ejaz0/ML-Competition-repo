@@ -26,7 +26,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 ROOT = Path(__file__).resolve().parent.parent
-ART = ROOT / "artifacts"
+ART = Path(__import__("os").environ.get("MVP_ARTIFACTS", ROOT / "artifacts"))  # override for tests
 ART.mkdir(exist_ok=True)
 SR = 16000
 ENCODERS = {"ast": "MIT/ast-finetuned-audioset-10-10-0.4593", "wav2vec2": "facebook/wav2vec2-base",

@@ -126,6 +126,13 @@ dl/image_classifier.py      CNN / ViT / Swin / DeiT / ConvNeXt / DINOv2 / CLIP (
 dl/object_detection.py      YOLO11 n/s/m, RT-DETR, segmentation, pose (Ultralytics)
 dl/text_classifier.py       TF-IDF, sentence embeddings (MiniLM, BGE, E5 multilingual), fine-tune (DeBERTa-v3, RoBERTa, ModernBERT, XLM-R)
 dl/audio_classifier.py      MFCC/mel stats + LightGBM, AST / HuBERT / wav2vec2 / Whisper embeddings
+dl/segmentation.py          semantic segmentation (SegFormer b0/b1/b2): mIoU, Dice
+dl/multilabel.py            multi-label (TF-IDF / embeddings / LightGBM / transformer), OOF per-label thresholds
+dl/ner.py                   named-entity recognition (BERT / DeBERTa / XLM-R), entity-level F1
+dl/forecasting.py           multi-series forecasting: LightGBM vs naive baselines, rolling-origin backtest
+dl/recommender.py           popularity / item-kNN / SVD (top-K) and biased matrix factorisation (ratings)
+dl/rag_qa.py                local document Q&A (FAISS + extractive QA or Qwen LLM) and summarisation
+dl/unsupervised.py          clustering (KMeans / GMM / HDBSCAN) and anomaly detection (IsolationForest / LOF)
 app/dl_app.py               Streamlit UI for every DL model type (python run.py dlapp)
 mvp_web/ + kits/            SaaS web MVP (python run.py web): case queue, alerts, PDF reports, copilot, login, ONNX vision
 notebooks/                  colab.ipynb (whole repo on Colab), vision/nlp Colab starters

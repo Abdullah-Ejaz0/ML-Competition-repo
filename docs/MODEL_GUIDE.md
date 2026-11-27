@@ -67,7 +67,48 @@ Metrics are mAP50 and mAP50-95 (`val`). The data must be in YOLO format (Roboflo
 | 1. Hand-crafted | `features` | MFCC / mel / spectral stats + LightGBM |
 | 2. Pretrained transformer embeddings | `embed --encoder ast` (sounds / music), `hubert` / `wav2vec2` (speech, emotion), `whisper_tiny` (multilingual speech) | + LogReg tuned by CV |
 
-## 6. Common judge questions about model choice
+## 6. Multi-label classification (several labels per row): `dl/multilabel.py`
+| Tier | Command | Notes |
+|---|---|---|
+| 1 | `train --model tfidf` (text) / `--model logreg` (tabular) | one-vs-rest LogReg, C tuned on out-of-fold micro-F1 |
+| 2 | `train --model embed --encoder minilm` / `--model lightgbm` | sentence embeddings / gradient boosting |
+| 3 | `finetune --hf deberta_v3_small` | transformer with BCE loss (GPU) |
+Per-label thresholds are tuned on **out-of-fold** predictions. Metrics: micro/macro/samples F1, Hamming loss, subset accuracy.
+
+## 7. Named-entity recognition (token classification): `dl/ner.py`
+`train --conll data.txt --model distilbert_cased` (or `bert_base_cased`, `deberta_v3_small`, `xlm_roberta_base` for Urdu).
+CoNLL / JSONL / CSV input, BIO tags (plain tags auto-converted). Metric: **entity-level** precision, recall and F1 (exact span + type).
+
+## 8. Semantic segmentation (class per pixel): `dl/segmentation.py`
+`train --data data/seg --model segformer_b0|b1|b2` with images/ + masks/ (pixel = class id; 0/255 masks auto-binarised).
+Metrics: mIoU, Dice, pixel accuracy, per-class IoU. For *instance* segmentation use `object_detection.py --model yolo11s_seg`.
+
+## 9. Time-series forecasting: `dl/forecasting.py`
+`train --csv sales.csv --date date --target sales --id store --horizon 14 [--exog promo holiday]`
+Baselines (naive, seasonal naive, moving average) vs a global LightGBM with strictly causal lag/rolling/calendar features,
+forecasting recursively. **Rolling-origin backtest** (never shuffled) picks the winner. Metrics: MAE, RMSE, sMAPE, MASE
+(< 1 beats seasonal naive). Writes `artifacts/forecast.csv` for the future horizon.
+
+## 10. Recommendation: `dl/recommender.py`
+`train --csv ratings.csv --user user_id --item item_id [--rating r] [--time ts]` compares popularity vs item-kNN
+(collaborative filtering) vs SVD on a per-user holdout (last interactions if timestamps exist). Metrics: Precision@K,
+Recall@K, NDCG@K, HitRate@K, coverage. `--task rating` gives a bias baseline vs biased matrix factorisation (RMSE).
+Cold-start users get the popularity list.
+
+## 11. Document Q&A / RAG / summarisation: `dl/rag_qa.py` (fully local)
+`index --docs data/docs` (txt/md/pdf/csv), then `ask --q "..." --mode extractive|generate`, `eval --qa qa.csv`,
+`summarize --file x.txt`. Retrieval uses BGE or multilingual E5 embeddings with FAISS plus a keyword boost. Answers come from an extractive QA model
+(quotes a span, can say "not found") or Qwen2.5-0.5B/1.5B-Instruct prompted **only** with the retrieved passages, with citations.
+Metrics: retrieval hit@k, exact match, token F1.
+
+## 12. Clustering / segmentation and anomaly detection: `dl/unsupervised.py`
+`cluster --csv customers.csv --drop id` uses KMeans with k chosen by silhouette (also `--method gmm|hdbscan`). It reports cluster
+profiles and a PCA map. `anomaly --csv tx.csv --contamination 0.02 [--label is_fraud]` compares IsolationForest, LOF and
+robust z-scores. If labels exist they're used **only** to evaluate (ROC-AUC, PR-AUC, precision@k).
+
+All of these have a UI in `python run.py dlapp` and are verified in `reports/model_matrix*.md`.
+
+## 13. Common judge questions about model choice
 - **Why not a bigger model?** Show the tier table: the next size up gained less than CV noise (std) at N× the size and latency.
 - **Why a transformer and not TF-IDF/CNN?** Show both scores. The transformer beat the baseline by more than the fold-to-fold std.
 - **Why frozen embeddings and not fine-tuning?** Small data: the linear probe has far fewer trainable parameters, generalises better

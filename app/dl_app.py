@@ -16,7 +16,7 @@ import streamlit as st
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "dl"))
-ART = ROOT / "artifacts"
+ART = Path(__import__("os").environ.get("MVP_ARTIFACTS", ROOT / "artifacts"))  # override for tests
 
 st.set_page_config(page_title="DL MVP", page_icon="🧠", layout="wide")
 try:
@@ -44,9 +44,24 @@ if (ART / "text_model.joblib").exists() or (ART / "text_finetuned").exists():
     modes.append("Text")
 if (ART / "audio_model.joblib").exists():
     modes.append("Audio")
+if (ART / "multilabel_model.joblib").exists() or (ART / "multilabel_hf").exists():
+    modes.append("Multi-label")
+if (ART / "ner_model").exists():
+    modes.append("Entities (NER)")
+if (ART / "seg_model").exists():
+    modes.append("Segmentation")
+if (ART / "forecast_model.joblib").exists():
+    modes.append("Forecast")
+if (ART / "recommender.joblib").exists():
+    modes.append("Recommender")
+if (ART / "rag.faiss").exists():
+    modes.append("Document Q&A")
+if (ART / "unsupervised.joblib").exists():
+    modes.append("Clusters / anomalies")
 if not modes:
-    st.error("No DL model in artifacts/. Train one with dl/image_classifier.py, dl/object_detection.py, "
-             "dl/text_classifier.py or dl/audio_classifier.py.")
+    st.error("No model in artifacts/ yet. Train one with a script in dl/ (image_classifier, object_detection, "
+             "text_classifier, audio_classifier, multilabel, ner, segmentation, forecasting, recommender, rag_qa, "
+             "unsupervised).")
     st.stop()
 mode = st.radio("Model", modes, horizontal=True)
 
@@ -175,3 +190,180 @@ elif mode == "Audio":
         r = apred().predict(y)
         st.success(f"### {f.name}: {r['prediction']}")
         show_probs(r["probabilities"])
+
+# ------------------------------------------------------------------ multi-label
+elif mode == "Multi-label":
+    from multilabel import MultiLabelPredictor
+
+    @st.cache_resource
+    def mlp():
+        return MultiLabelPredictor()
+
+    m = jload("multilabel_metrics.json")
+    h = m.get("holdout", {})
+    metric_strip({"method": m.get("method"), **{k: h[k] for k in ("micro_f1", "macro_f1", "hamming_loss") if k in h}},
+                 ["method", "micro_f1", "macro_f1", "hamming_loss"])
+    txt = st.text_area("Text", height=120)
+    if st.button("Predict labels", type="primary") and txt.strip():
+        r = mlp().predict([txt])[0]
+        st.success("### " + (" · ".join(r["labels"]) or "no label above its threshold"))
+        show_probs(r["probabilities"])
+    if h.get("per_label_f1"):
+        with st.expander("Per-label F1 (holdout)"):
+            st.bar_chart(pd.Series(h["per_label_f1"]))
+
+# ------------------------------------------------------------------ NER
+elif mode == "Entities (NER)":
+    import html
+    from ner import NERPredictor
+
+    @st.cache_resource
+    def nerp():
+        return NERPredictor()
+
+    m = jload("ner_metrics.json")
+    h = m.get("holdout", {})
+    metric_strip({"model": m.get("model"), **{k: h[k] for k in ("entity_precision", "entity_recall", "entity_f1") if k in h}},
+                 ["model", "entity_precision", "entity_recall", "entity_f1"])
+    txt = st.text_area("Text", height=120)
+    if st.button("Find entities", type="primary") and txt.strip():
+        ents = nerp().predict(txt)
+        colors = ["#fde68a", "#bfdbfe", "#bbf7d0", "#fecaca", "#ddd6fe", "#fed7aa"]
+        types = sorted({e["entity"] for e in ents})
+        out, last = "", 0
+        for e in sorted(ents, key=lambda e: e["start"]):
+            c = colors[types.index(e["entity"]) % len(colors)]
+            out += html.escape(txt[last:e["start"]]) + (f'<mark style="background:{c};padding:2px 4px;border-radius:4px">'
+                                                        f'{html.escape(txt[e["start"]:e["end"]])} <b>{e["entity"]}</b></mark>')
+            last = e["end"]
+        st.markdown(out + html.escape(txt[last:]), unsafe_allow_html=True)
+        if ents:
+            st.dataframe(pd.DataFrame(ents), width="stretch", hide_index=True)
+    if h.get("per_type_f1"):
+        st.bar_chart(pd.Series(h["per_type_f1"]))
+
+# ------------------------------------------------------------------ segmentation
+elif mode == "Segmentation":
+    from PIL import Image
+    from segmentation import SegPredictor
+
+    @st.cache_resource
+    def segp():
+        return SegPredictor()
+
+    m = jload("seg_metrics.json")
+    bv = m.get("best_val", {})
+    metric_strip({"model": m.get("model"), "mIoU": bv.get("mIoU"), "mDice": bv.get("mDice"),
+                  "pixel_accuracy": bv.get("pixel_accuracy")}, ["model", "mIoU", "mDice", "pixel_accuracy"])
+    for f in st.file_uploader("Upload image(s)", type=["png", "jpg", "jpeg", "tif", "bmp"], accept_multiple_files=True,
+                              key="seg_up") or []:
+        img = Image.open(f)
+        _, overlay, frac = segp().predict(img)
+        a_, b_ = st.columns(2)
+        a_.image(img, caption=f.name, width="stretch")
+        b_.image(overlay, caption="predicted mask", width="stretch")
+        st.bar_chart(pd.Series(frac, name="% of pixels"))
+    if bv.get("per_class_IoU"):
+        with st.expander("Per-class IoU (validation)"):
+            st.bar_chart(pd.Series(bv["per_class_IoU"]))
+
+# ------------------------------------------------------------------ forecasting
+elif mode == "Forecast":
+    from forecasting import ForecastPredictor
+
+    @st.cache_resource
+    def fcp():
+        return ForecastPredictor()
+
+    m = jload("forecast_metrics.json")
+    st.caption(f"Selected model: **{m.get('best')}** · horizon {m.get('horizon')} · freq {m.get('freq')} · "
+               f"{m.get('n_series')} series · rolling-origin backtest over {m.get('folds')} folds")
+    if m.get("backtest"):
+        st.dataframe(pd.DataFrame(m["backtest"]).T.round(4), width="stretch")
+    P = fcp()
+    a_ = P.a
+    h = st.slider("Horizon", 1, max(60, a_.horizon * 2), a_.horizon)
+    fc = P.forecast(h)
+    hist = P.b["history"]
+    series = sorted(fc[a_.id].unique())
+    sid = st.selectbox("Series", series) if len(series) > 1 else series[0]
+    past = hist[hist[a_.id] == sid].tail(max(60, h * 3)).set_index(a_.date)[a_.target].rename("history")
+    fut = fc[fc[a_.id] == sid].set_index(a_.date)["forecast"]
+    st.line_chart(pd.concat([past, fut], axis=1))
+    st.download_button("Download forecast CSV", fc.to_csv(index=False), "forecast.csv")
+
+# ------------------------------------------------------------------ recommender
+elif mode == "Recommender":
+    from recommender import Recommender
+
+    @st.cache_resource
+    def recp():
+        return Recommender()
+
+    m = jload("recommender_metrics.json")
+    if m.get("task") == "rank":
+        st.caption(f"Selected **{m['best']}** by NDCG@{m['k']} on a per-user holdout")
+        st.dataframe(pd.DataFrame(m["metrics"]).T.round(4), width="stretch")
+    else:
+        metric_strip({"RMSE MF": m.get("rmse_mf"), "RMSE baseline": m.get("rmse_baseline")}, ["RMSE MF", "RMSE baseline"])
+    R = recp()
+    users = list(R.idx.users)[:2000]
+    c1, c2 = st.columns([2, 1])
+    u = c1.selectbox("User", users) if users else c1.text_input("User id")
+    k = c2.slider("How many", 3, 30, 10)
+    a_, b_ = st.columns(2)
+    a_.write("**Recommended**")
+    a_.dataframe(pd.DataFrame(R.recommend(u, k)), width="stretch", hide_index=True)
+    b_.write("**Already interacted with**")
+    b_.dataframe(pd.DataFrame({"item": R.history(u)[:50]}), width="stretch", hide_index=True)
+
+# ------------------------------------------------------------------ RAG
+elif mode == "Document Q&A":
+    from rag_qa import RAG
+
+    @st.cache_resource
+    def ragp(llm):
+        return RAG(llm=llm)
+
+    m = jload("rag_metrics.json")
+    if m:
+        metric_strip(m, [k for k in m if k.startswith("retrieval_hit")] + ["exact_match", "token_f1"])
+    c1, c2 = st.columns([1, 1])
+    how = c1.radio("Answer with", ["extractive (quotes the documents)", "generate (local LLM)"], horizontal=True)
+    llm = c2.selectbox("LLM", ["qwen_0.5b", "qwen_1.5b"]) if how.startswith("generate") else "qwen_0.5b"
+    q = st.text_input("Ask a question about the documents")
+    if q:
+        r = ragp(llm)
+        out = r.extractive(q) if how.startswith("extractive") else r.generate(q)
+        st.success(out["answer"])
+        with st.expander("Sources (retrieved passages)"):
+            for i, p_ in enumerate(out["passages"], 1):
+                st.markdown(f"**[{i}] {p_['source']}** · score {p_['score']:.3f}")
+                st.caption(p_["text"][:600])
+    with st.expander("Summarise a text"):
+        t = st.text_area("Paste text", height=150, key="sum_txt")
+        if st.button("Summarise") and t.strip():
+            st.write(ragp(llm).summarize(t))
+
+# ------------------------------------------------------------------ unsupervised
+elif mode == "Clusters / anomalies":
+    from unsupervised import UnsupervisedPredictor
+
+    m = jload("unsupervised_metrics.json")
+    if m.get("kind") == "cluster":
+        metric_strip({"method": m["method"], "k": m["k"], "silhouette": m["silhouette"]}, ["method", "k", "silhouette"])
+        st.dataframe(pd.DataFrame(m["profiles"]).T, width="stretch")
+        fig = ROOT / "reports" / "figures" / "clusters_pca.png"
+    else:
+        metric_strip({"method": m.get("method"), "flagged": m.get("n_flagged"), "contamination": m.get("contamination")},
+                     ["method", "flagged", "contamination"])
+        if m.get("eval_with_labels"):
+            st.dataframe(pd.DataFrame(m["eval_with_labels"]).T.round(4), width="stretch")
+        fig = ROOT / "reports" / "figures" / "anomalies_pca.png"
+    if fig.exists():
+        st.image(str(fig))
+    up = st.file_uploader("Score new rows (CSV)", type=["csv"], key="uns_up")
+    if up:
+        res = UnsupervisedPredictor().assign(pd.read_csv(up))
+        st.dataframe(res.sort_values("anomaly_score", ascending=False) if "anomaly_score" in res else res, width="stretch")
+        st.download_button("Download", res.to_csv(index=False), "scored.csv")

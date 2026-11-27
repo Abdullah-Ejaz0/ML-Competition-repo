@@ -29,7 +29,7 @@ from sklearn.metrics import accuracy_score, classification_report, f1_score, mea
 from sklearn.model_selection import GridSearchCV, KFold, StratifiedKFold, train_test_split
 
 ROOT = Path(__file__).resolve().parent.parent
-ART = ROOT / "artifacts"
+ART = Path(__import__("os").environ.get("MVP_ARTIFACTS", ROOT / "artifacts"))  # override for tests
 ART.mkdir(exist_ok=True)
 
 ENCODERS = {  # sentence-transformers (embed mode)

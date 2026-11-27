@@ -16,8 +16,12 @@ All DL scripts auto-select the GPU. Windows: use `python -m streamlit` / `python
 - Three front ends on the same model: Streamlit (`python run.py app`), a SaaS-style web app with case queue, alerts, PDF and copilot
   (`python run.py web`, `mvp_web/` + `kits/`), and the REST API (`python run.py api`). Domain risk/action logic is in
   `kits/ml_adapters.py::compute_risk_tier / recommend_action` (shared by both UIs).
-- Non-tabular: `dl/image_classifier.py` (CNN / ViT / DINOv2 / CLIP), `dl/object_detection.py` (YOLO11 / RT-DETR),
-  `dl/text_classifier.py` (TF-IDF / embeddings / DeBERTa etc.), `dl/audio_classifier.py`. UI: `python run.py dlapp`.
+- Non-tabular, one script per problem type (all with time budgets + a `python run.py dlapp` UI mode):
+  `dl/image_classifier.py` (CNN / ViT / DINOv2 / CLIP), `dl/object_detection.py` (YOLO11 / RT-DETR, seg, pose),
+  `dl/segmentation.py` (SegFormer, per-pixel), `dl/text_classifier.py` (TF-IDF / embeddings / DeBERTa),
+  `dl/multilabel.py`, `dl/ner.py`, `dl/forecasting.py` (backtested LightGBM vs baselines), `dl/recommender.py`,
+  `dl/rag_qa.py` (local document Q&A + summarisation), `dl/unsupervised.py` (clustering, anomalies), `dl/audio_classifier.py`.
+  **Start with the `ml-problem-router` skill** to map the problem statement to the right script.
   The decision table is in `docs/MODEL_GUIDE.md`: always run the fast tier first and move up only on a real validation gain.
 - `python -m pytest tests -q` must stay green: smoke tests (3 demo tasks), app, web MVP, DL templates and
   `tests/test_robustness.py` (deleted config keys, removed or misspelled models, uninstalled packages, task switch, deleted kits/).
