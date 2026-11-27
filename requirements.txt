@@ -1,0 +1,47 @@
+# core
+numpy
+pandas
+scikit-learn>=1.4
+pyyaml
+joblib
+matplotlib
+seaborn
+tabulate
+openpyxl
+pyarrow
+# boosting + tuning + explainability
+lightgbm
+xgboost
+catboost
+optuna
+shap
+imbalanced-learn
+# MVP serving
+streamlit
+fastapi
+uvicorn
+python-multipart
+python-dotenv
+requests
+fpdf2
+onnxruntime
+# tests
+pytest
+httpx
+# deep learning (vision / NLP / detection / audio)
+# torch + torchvision MUST be the same CUDA build, e.g.:
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+timm
+transformers
+huggingface-hub>=1.5,<2.0      # transformers 5.x breaks with hub 2.x
+sentence-transformers
+datasets
+accelerate
+sentencepiece                  # DeBERTa-v3 / XLM-R tokenizers
+tiktoken
+ultralytics                    # YOLO11 / RT-DETR detection, segmentation, pose
+librosa
+soundfile
+onnx
+onnxscript
+psutil
