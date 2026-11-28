@@ -936,12 +936,70 @@ async function runWI() {
     { x: HOURS, y: s.load, name: "Load after new plan", fill: "tozeroy", fillcolor: c.blueSoft, line: { color: c.blue, width: 2, shape: "hv" } },
     { x: HOURS, y: s.demand, name: "Scenario demand", line: { color: c.ink, width: 1.5, dash: "dash", shape: "hv" } },
   ], { xaxis: { dtick: 2, title: { text: "Hour" } }, yaxis: { title: { text: "MW" } } });
+  // Clean 24-hour Diff Timeline for "How the switching plan changes"
   const z = b.plan.map((row, i) => row.map((v, h) => v && s.plan[i][h] ? 3 : s.plan[i][h] ? 2 : v ? 1 : 0));
-  const word = ["on", "no longer needed", "newly switched off", "off in both"];
-  plot("ch-wi-plan", [{ type: "heatmap", z, x: HOURS, y: r.feeders.map(f => f === r.failed ? `${f} (failed)` : f), zmin: 0, zmax: 3, showscale: false, xgap: 2, ygap: 2,
-    colorscale: [[0, c.panel2], [0.33, c.panel2], [0.34, c.line], [0.66, c.line], [0.67, c.amber], [0.99, c.amber], [1, c.blue]],
-    customdata: z.map(r => r.map(v => word[v])), hovertemplate: "%{y} %{x}:00 %{customdata}<extra></extra>" }],
-    { hovermode: "closest", margin: { l: 90, r: 8, t: 4, b: 30 }, xaxis: { dtick: 1 }, yaxis: { autorange: "reversed" } });
+  const counts = [0, 0, 0, 0];
+  z.forEach(row => row.forEach(v => { counts[v]++; }));
+
+  $("#wi-plan-legend").innerHTML = [
+    ["sw-key-wi-add", `Newly off (+${counts[2]}h)`],
+    ["sw-key-wi-rem", `Restored ON (-${counts[1]}h)`],
+    ["sw-key-wi-same", `Still off (${counts[3]}h)`],
+    ["sw-key-wi-on", `Stays ON`],
+  ].map(([cls, txt]) => `<span class="usage-key"><i class="usage-dot ${cls}"></i>${txt}</span>`).join("");
+
+  const headHours = HOURS.map(h => `<span class="sw-hr-cell${h % 6 === 0 ? " q" : ""}">${String(h).padStart(2, "0")}</span>`).join("");
+  const guideCols = HOURS.map(() => `<i></i>`).join("");
+  const stateInfo = {
+    0: { cls: "wi-on", word: "Stays ON" },
+    1: { cls: "wi-rem", word: "Restored ON (no longer shed)" },
+    2: { cls: "wi-add", word: "Newly switched OFF in scenario" },
+    3: { cls: "wi-same", word: "Switched OFF in both plans" },
+  };
+
+  const rowsHtml = r.feeders.map((f, i) => {
+    const row = z[i];
+    const isFailed = f === r.failed;
+    const baseOff = b.plan[i].reduce((a, v) => a + v, 0);
+    const scenOff = s.plan[i].reduce((a, v) => a + v, 0);
+    const delta = scenOff - baseOff;
+
+    const segs = [];
+    let h = 0;
+    while (h < 24) {
+      const code = row[h];
+      const start = h;
+      while (h < 24 && row[h] === code) h++;
+      const span = h - start;
+      const range = `${String(start).padStart(2, "0")}:00–${String(h).padStart(2, "0")}:00`;
+      const info = stateInfo[code];
+      let text = "";
+      if (code === 2) text = span >= 2 ? `+${String(start).padStart(2, "0")}–${String(h).padStart(2, "0")}` : "+off";
+      else if (code === 1) text = span >= 2 ? `✓ ${span}h` : "✓";
+      else if (code === 3) text = span >= 2 ? `${String(start).padStart(2, "0")}–${String(h).padStart(2, "0")}` : `${String(start).padStart(2, "0")}h`;
+      segs.push(`<div class="sw-seg ${info.cls}" style="grid-column:span ${span}" title="${esc(f)} · ${range} (${span}h): ${info.word}">${text}</div>`);
+    }
+
+    const totalCls = isFailed ? "off" : delta > 0 ? "off" : delta < 0 ? "on" : "muted";
+    const totalTxt = isFailed ? "Failed" : delta > 0 ? `+${delta}h off` : delta < 0 ? `${delta}h off` : "No change";
+    return `<div class="sw-row">
+      <div class="sw-label"><span>${esc(f)}</span>${isFailed ? `<span class="tag fail">Failed</span>` : ""}</div>
+      <div class="sw-track">${segs.join("")}</div>
+      <div class="sw-total ${totalCls}">${totalTxt}</div>
+    </div>`;
+  }).join("");
+
+  $("#ch-wi-plan").innerHTML = `<div class="sw-grid">
+    <div class="sw-row sw-row-head">
+      <div class="sw-label muted">Feeder</div>
+      <div class="sw-hours-wrap"><div class="sw-hours-title">Hours</div><div class="sw-hours">${headHours}</div></div>
+      <div class="sw-total muted">Change</div>
+    </div>
+    <div class="sw-body">
+      <div class="sw-guides" aria-hidden="true"><span></span><div class="sw-guide-cols">${guideCols}</div><span></span></div>
+      ${rowsHtml}
+    </div>
+  </div>`;
 }
 
 /* ------------------------------------------------------------------ assistant */

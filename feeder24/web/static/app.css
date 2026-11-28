@@ -255,6 +255,15 @@ main { margin-left: var(--rail); padding: calc(var(--top) + 24px) 28px 48px; max
 .sw-seg.crit { background: var(--blue-soft); border: 1px solid color-mix(in srgb, var(--blue) 30%, transparent); color: var(--blue); font-size: .76rem; }
 .sw-seg.off { background: var(--red); color: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .12); cursor: default; }
 .sw-seg.off:hover { filter: brightness(1.08); }
+.sw-seg.wi-on { background: var(--bg); border: 1px solid var(--line); }
+.sw-seg.wi-same { background: var(--blue); color: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .1); cursor: default; }
+.sw-seg.wi-add { background: var(--red); color: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .12); cursor: default; }
+.sw-seg.wi-rem { background: var(--green); color: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .1); cursor: default; }
+.sw-seg.wi-same:hover, .sw-seg.wi-add:hover, .sw-seg.wi-rem:hover { filter: brightness(1.08); }
+.sw-key-wi-add { background: var(--red); }
+.sw-key-wi-rem { background: var(--green); }
+.sw-key-wi-same { background: var(--blue); }
+.sw-key-wi-on { background: var(--bg); border: 1px solid var(--line); }
 .sw-total { text-align: right; font-family: var(--display); font-variant-numeric: tabular-nums; font-size: .8rem; font-weight: 600; white-space: nowrap; }
 .sw-total.off { color: var(--red); }
 .sw-total.on { color: var(--green); }

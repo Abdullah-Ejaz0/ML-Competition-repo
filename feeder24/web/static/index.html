@@ -236,7 +236,16 @@
         <div class="wi-content" id="wi-content">
           <dl class="kpis compact" id="wi-kpis"></dl>
           <figure class="panel"><figcaption><h2>Supply and load: current plan vs scenario</h2></figcaption><div class="chart" id="ch-wi-load"></div></figure>
-          <figure class="panel"><figcaption><h2>How the switching plan changes</h2><p>Blue: off in both. Amber: newly switched off. Grey: no longer needed.</p></figcaption><div class="chart" id="ch-wi-plan"></div></figure>
+          <figure class="panel">
+            <figcaption class="st-load-head">
+              <div>
+                <h2>How the switching plan changes</h2>
+                <p>Comparison of today's plan vs this scenario across all 24 hours.</p>
+              </div>
+              <div class="usage-legend" id="wi-plan-legend" aria-label="Switching plan change key"></div>
+            </figcaption>
+            <div class="sw-plan" id="ch-wi-plan"></div>
+          </figure>
         </div>
       </div>
     </div>
