@@ -1,0 +1,415 @@
+"""FEEDER-24 train / predict.
+
+  python -m feeder24 train   [--data data] [--fast]
+  python -m feeder24 predict --test_dir data/test --out outputs/
+
+Validation: month-grouped CV (6 folds, months assigned round-robin so every fold mixes seasons; July-Oct 2025
+is reported separately as the "test-like season"), with a 7-day purge after each validation month so no training
+row's history overlaps a validation target day. Every model / threshold / margin choice comes from that CV.
+"""
+from __future__ import annotations
+
+import json
+import os
+import time
+from pathlib import Path
+
+import joblib
+import lightgbm as lgb
+import numpy as np
+import pandas as pd
+from joblib import Parallel, delayed
+from sklearn.metrics import f1_score, r2_score, roc_auc_score
+
+from . import features as F
+from .io import load_test, load_train
+from .planner import greedy_station, plan_station, replay_cost
+
+ROOT = Path(__file__).resolve().parents[1]
+ART = ROOT / "artifacts" / "feeder24"
+N_FOLDS = 6
+SEED = 42
+
+B_PARAMS = dict(objective="huber", alpha=0.3, learning_rate=0.06, num_leaves=63, min_child_samples=60,
+                feature_fraction=0.8, bagging_fraction=0.8, bagging_freq=1, lambda_l2=5.0,
+                n_estimators=700, verbose=-1, random_state=SEED, n_jobs=-1)
+A_PARAMS = dict(objective="binary", learning_rate=0.02, num_leaves=7, min_child_samples=100,
+                feature_fraction=0.7, bagging_fraction=0.8, bagging_freq=1, lambda_l2=10.0,
+                n_estimators=800, verbose=-1, random_state=SEED, n_jobs=-1)
+A_SEEDS = (SEED, SEED + 1, SEED + 2)
+
+
+class SeedBagA:
+    """Average of LightGBM classifiers trained with different seeds (CV: +0.002 AUC, +0.004 F1, still calibrated)."""
+
+    def __init__(self, params, seeds=A_SEEDS):
+        self.params, self.seeds = params, seeds
+
+    def fit(self, X, y):
+        self.models = [lgb.LGBMClassifier(**{**self.params, "random_state": s}).fit(X, y) for s in self.seeds]
+        self.feature_importances_ = np.mean([m.feature_importances_ for m in self.models], axis=0)
+        return self
+
+    def predict_proba(self, X):
+        return np.mean([m.predict_proba(X) for m in self.models], axis=0)
+
+
+def log(*a):
+    print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+# ----------------------------------------------------------------------------------------------- folds
+def month_folds(dates: pd.Series):
+    months = dates.dt.to_period("M")
+    uniq = sorted(months.unique())
+    fold_of = {m: i % N_FOLDS for i, m in enumerate(uniq)}
+    f = months.map(fold_of).to_numpy()
+    out = []
+    for k in range(N_FOLDS):
+        va = f == k
+        va_months = [m for m in uniq if fold_of[m] == k]
+        purge = np.zeros(len(dates), bool)
+        for m in va_months:
+            end = m.end_time.normalize()
+            purge |= (dates > end).to_numpy() & (dates <= end + pd.Timedelta(days=7)).to_numpy()
+        out.append((np.where(~va & ~purge)[0], np.where(va)[0]))
+    return out
+
+
+# ----------------------------------------------------------------------------------------------- task B
+def build_b_train(panel, cal, static):
+    rows = [F.day_features(panel, t, cal, static) for t in range(7, len(panel.dates))]
+    return pd.concat(rows, ignore_index=True)
+
+
+B_SEEDS = (SEED, 7, 11)
+
+
+class ResidEnsemble:
+    """Predicts the ratio y = demand / L as the 7-day profile + mean of residual models (each fit on y - prof).
+    CV: residual target 0.3418 -> 0.3382 MW, + Huber(0.3) 0.3366, + 3-seed average ~0.3345."""
+
+    def __init__(self, models):
+        self.models = models
+
+    def predict(self, X):
+        return X["prof"].to_numpy() + np.mean([m.predict(X) for m in self.models], axis=0)
+
+
+def fit_b(X, y, L, params=B_PARAMS):
+    r = np.asarray(y) - X["prof"].to_numpy()
+    w = np.asarray(L) ** 2                       # weighted loss ~ error in MW, not relative error
+    return ResidEnsemble([lgb.LGBMRegressor(**{**params, "random_state": sd}).fit(X, r, sample_weight=w)
+                          for sd in B_SEEDS])
+
+
+def cv_b(df, cols, params=B_PARAMS):
+    lab = df["y"].notna().to_numpy()
+    oof = np.full(len(df), np.nan)
+    for tr, va in month_folds(df["date"]):
+        trl = tr[lab[tr]]
+        m = fit_b(df.iloc[trl][cols], df["y"].iloc[trl], df["L"].iloc[trl], params)
+        oof[va] = m.predict(df.iloc[va][cols])
+    return oof
+
+
+def b_metrics(df, pred_ratio, mask=None):
+    ok = df["y"].notna().to_numpy() & ~np.isnan(pred_ratio)
+    if mask is not None:
+        ok &= mask
+    yt = (df["y"] * df["L"]).to_numpy()[ok]
+    yp = (pred_ratio * df["L"].to_numpy())[ok]
+    return dict(rmse=float(np.sqrt(np.mean((yt - yp) ** 2))), r2=float(r2_score(yt, yp)), n=int(ok.sum()))
+
+
+# ----------------------------------------------------------------------------------------------- task A
+def complaints_proxy(labels: pd.DataFrame, panel) -> dict:
+    """Test complaints = snapshot at 00:00 of the target day = 24 h before it.
+    In the archive, complaints_24h at (D, block b) covers the 24 h ending at the end of block b (it includes the
+    block being predicted -> leakage). The value that matches the test snapshot is (D-1, block 3)."""
+    l3 = labels[labels["block"] == 3].set_index(["date", "feeder_id"])["complaints_24h"]
+    out = {}
+    for t, d in enumerate(panel.dates):
+        prev = d - pd.Timedelta(days=1)
+        out[t] = np.array([l3.get((prev, f), np.nan) for f in panel.feeders], float)
+    return out
+
+
+def build_a(panel, cal, static, t_list, pred_by_t, compl_by_t):
+    return pd.concat([F.block_features(panel, t, cal, static, pred_by_t[t], compl_by_t[t]) for t in t_list],
+                     ignore_index=True)
+
+
+def a_cols(df):
+    return [c for c in df.columns if c not in ("date", "feeder_id", "trip")]
+
+
+def smoothed_f1_threshold(y, p):
+    grid = np.linspace(0.02, 0.6, 117)
+    f1 = np.array([f1_score(y, p >= g, zero_division=0) for g in grid])
+    sm = np.convolve(f1, np.ones(7) / 7, mode="same")
+    i = int(np.argmax(sm))
+    return float(grid[i]), float(f1[i]), grid, f1
+
+
+# ----------------------------------------------------------------------------------------------- task C
+def plan_day(fc, avail, w, crit, margin, buffer_mw, time_limit=120.0, node_limit=60):
+    """fc [n, 24] forecast for one station; best of MILP and greedy judged on the planning forecast."""
+    p1 = plan_station(fc, avail, w, crit, margin, buffer_mw, time_limit, node_limit)
+    p2 = greedy_station(fc, avail, w, crit, margin, buffer_mw)
+    plan_dem = fc * (1 + margin) + np.broadcast_to(np.asarray(buffer_mw, float), (24,))[None, :] / max(len(fc), 1)
+    c1, c2 = replay_cost(p1, plan_dem, avail, w, crit), replay_cost(p2, plan_dem, avail, w, crit)
+    return p1 if c1 <= c2 else p2
+
+
+def _bt_one(fc, true, avail, w, crit, margin, buf):
+    p = plan_day(fc, avail, w, crit, margin, buf, node_limit=30)
+    return replay_cost(p, true, avail, w, crit), replay_cost(np.zeros_like(p), true, avail, w, crit)
+
+
+def supply_ratios(test_dir: Path | None, data_root: Path):
+    """Distribution of available_mw / (7-day same-hour station demand) seen in the test inputs (no labels used)."""
+    if test_dir is None or not (Path(test_dir) / "station_supply.csv").exists():
+        return None
+    feeders, cal, windows, _, _, supply = load_test(test_dir, data_root)
+    st = feeders["grid_station"].to_numpy()
+    out = []
+    for wid, (panel, target) in windows.items():
+        prof = np.nanmean(panel.clean[:7], axis=0)       # [24, nf]
+        for s in np.unique(st):
+            av = supply[(supply.window_id == wid) & (supply.grid_station == s)].sort_values("hour")["available_mw"].to_numpy()
+            if len(av) == 24:
+                out.append(av / np.nansum(prof[:, st == s], axis=1))
+    return np.array(out)
+
+
+# ----------------------------------------------------------------------------------------------- train
+def train(data_root="data", fast=False, test_dir_for_supply="data/test"):
+    t0 = time.time()
+    ART.mkdir(parents=True, exist_ok=True)
+    data_root = ROOT / data_root if not Path(data_root).is_absolute() else Path(data_root)
+    log("loading train")
+    feeders, cal, panel, labels = load_train(data_root)
+    static = F.static_table(feeders)
+    log("building task B rows")
+    dfb = build_b_train(panel, cal, static)
+    lab = dfb["y"].notna().to_numpy()
+    # clip absurd targets (meter glitches) before learning
+    dfb.loc[dfb["y"] > 4, "y"] = np.nan
+    # F12 -> F40 load transfer (F40 commissioned 2026-02-01): the 7-day history straddles two regimes for a week
+    trans = dfb["feeder_id"].isin(["F12", "F40"]) & dfb["date"].between("2026-01-31", "2026-02-08")
+    dfb.loc[trans, "y"] = np.nan
+    season = dfb["date"].dt.month.isin([7, 8, 9, 10]).to_numpy() & (dfb["date"].dt.year == 2025).to_numpy()
+    metrics = {"n_rows_b": int(len(dfb)), "n_labelled_b": int(lab.sum())}
+    base = b_metrics(dfb, dfb["prof"].to_numpy())
+    metrics["b_baseline_7d_profile"] = base
+    log("B baseline (7-day same-hour mean):", base)
+
+    params = dict(B_PARAMS)
+    if fast:
+        params["n_estimators"] = 250
+    results = {}
+    for use_id in [False]:   # feeder_id was tested: no real CV gain, and worse when feeders get re-arranged
+        cols = F.b_feature_cols(dfb, use_id)
+        oof = cv_b(dfb, cols, params)
+        results[use_id] = (oof, cols, b_metrics(dfb, oof))
+        log(f"B CV feeder_id={use_id}:", results[use_id][2], "| Jul-Oct 2025:", b_metrics(dfb, oof, season))
+    # feeder_id only if it clearly helps (>1% RMSE): without it the model follows each feeder's current week,
+    # which is safer when feeders get re-arranged
+    use_id = True if (True in results and results[True][2]["rmse"] < 0.99 * results[False][2]["rmse"]) else False
+    oof_b, cols_b, mb = results[use_id]
+    metrics["b_cv"] = mb
+    metrics["b_cv_jul_oct_2025"] = b_metrics(dfb, oof_b, season)
+    metrics["b_use_feeder_id"] = bool(use_id)
+    metrics["b_cv_by_variant"] = {str(k): v[2] for k, v in results.items()}
+    log("fitting final B")
+    ok = dfb["y"].notna().to_numpy()
+    model_b = fit_b(dfb.loc[ok, cols_b], dfb.loc[ok, "y"], dfb.loc[ok, "L"], params)
+
+    # OOF B prediction in MW per day -> Task A feature (never in-sample)
+    nf = len(panel.feeders)
+    oof_mw = oof_b * dfb["L"].to_numpy()
+    days = dfb["date"].to_numpy()
+    tlist = list(range(7, len(panel.dates)))
+    pred_by_t = {t: oof_mw[i * 24 * nf:(i + 1) * 24 * nf].reshape(24, nf) for i, t in enumerate(tlist)}
+
+    log("building task A rows")
+    compl = complaints_proxy(labels, panel)
+    dfa = build_a(panel, cal, static, tlist, pred_by_t, compl)
+    lab_a = labels.set_index(["date", "feeder_id", "block"])["trip"]
+    dfa["trip"] = [lab_a.get((d, f, b), np.nan) for d, f, b in zip(dfa["date"], dfa["feeder_id"], dfa["block"])]
+    dfa = dfa.dropna(subset=["trip"]).reset_index(drop=True)
+    colsa = a_cols(dfa)
+    ap = dict(A_PARAMS)
+    if fast:
+        ap["n_estimators"] = 400
+    oof_a = np.full(len(dfa), np.nan)
+    for tr, va in month_folds(dfa["date"]):
+        m = SeedBagA(ap).fit(dfa.iloc[tr][colsa], dfa["trip"].iloc[tr])
+        oof_a[va] = m.predict_proba(dfa.iloc[va][colsa])[:, 1]
+    ya = dfa["trip"].to_numpy().astype(int)
+    thr, f1_at, _, _ = smoothed_f1_threshold(ya, oof_a)
+    sea_a = dfa["date"].dt.month.isin([7, 8, 9, 10]).to_numpy() & (dfa["date"].dt.year == 2025).to_numpy()
+    thr_sea, _, _, _ = smoothed_f1_threshold(ya[sea_a], oof_a[sea_a])
+    log(f"A threshold check: all months {thr:.3f} | Jul-Oct 2025 only {thr_sea:.3f} | F1 on Jul-Oct at global "
+        f"{f1_score(ya[sea_a], oof_a[sea_a] >= thr):.4f} vs at seasonal {f1_score(ya[sea_a], oof_a[sea_a] >= thr_sea):.4f}")
+    metrics["a_threshold_jul_oct_2025"] = thr_sea
+    base_rate = dfa.groupby(["feeder_id", "block"])["trip"].transform("mean")
+    metrics["a_cv"] = dict(auc=float(roc_auc_score(ya, oof_a)), f1=float(f1_score(ya, oof_a >= thr)),
+                           threshold=thr, pos_rate=float(ya.mean()),
+                           auc_jul_oct_2025=float(roc_auc_score(ya[sea_a], oof_a[sea_a])),
+                           f1_jul_oct_2025=float(f1_score(ya[sea_a], oof_a[sea_a] >= thr)),
+                           auc_feeder_block_rate_baseline=float(roc_auc_score(ya, base_rate)))
+    log("A CV:", metrics["a_cv"])
+    model_a = SeedBagA(ap).fit(dfa[colsa], dfa["trip"])
+    imp_a = pd.Series(model_a.feature_importances_, colsa).sort_values(ascending=False).head(15).to_dict()
+
+    # ------------------------------------------------------------------ Task C margin tuning
+    log("tuning shedding margin on backtest days")
+    ratios = supply_ratios(ROOT / test_dir_for_supply if test_dir_for_supply else None, data_root)
+    rng = np.random.default_rng(SEED)
+    st = feeders["grid_station"].to_numpy()
+    w = feeders["priority_weight"].to_numpy(float)
+    crit = feeders["critical"].to_numpy(int)
+    stations = np.unique(st)
+    # station-level forecast error per hour, summed over the station's feeders so errors that move together
+    # (a day hotter than forecast) are not averaged away. Warm months only (test is Jul-Oct); 3-hour smoothing.
+    warm = [i for i, t in enumerate(tlist) if panel.dates[t].month in (5, 6, 7, 8, 9, 10)]
+    sigma = {}
+    for s in stations:
+        sel = st == s
+        E = []
+        for i in warm:
+            t = tlist[i]
+            true = panel.clean[t][:, sel]
+            ok = ~np.isnan(true).any(axis=1)
+            E.append(np.where(ok, np.nansum(true - pred_by_t[t][:, sel], axis=1), np.nan))
+        sd = np.nanstd(np.array(E), axis=0)
+        sd = np.where(np.isnan(sd), np.nanmean(sd), sd)
+        sigma[s] = (np.roll(sd, 1) + sd + np.roll(sd, -1)) / 3
+    metrics["c_station_sigma_mw"] = {s: [round(float(x), 3) for x in v] for s, v in sigma.items()}
+    log("station error sigma (MW, mean over hours):", {s: round(float(v.mean()), 3) for s, v in sigma.items()})
+
+    cand = [i for i, t in enumerate(tlist) if panel.dates[t].month in (6, 7, 8, 9, 10)]
+    pick = rng.choice(cand, size=min(12 if fast else 30, len(cand)), replace=False)
+    n_draws = 2 if fast else 3        # several supply draws per station-day -> smoother cost curve
+    cases = []
+    for i in pick:
+        t = tlist[i]
+        fc = pred_by_t[t].T                                   # [nf, 24] out-of-fold forecast
+        true = panel.clean[t].T.copy()
+        true = np.where(np.isnan(true), fc, true)             # masked hours -> forecast
+        prof = np.nanmean(panel.clean[t - 7:t], axis=0)
+        for s in stations:
+            sel = st == s
+            for _ in range(n_draws):
+                if ratios is not None and len(ratios):
+                    r = ratios[rng.integers(len(ratios))]
+                else:
+                    r = rng.uniform(0.75, 1.0, 24)
+                avail = r * np.nansum(prof[:, sel], axis=1)
+                cases.append((s, (fc[sel], true[sel], avail, w[sel], crit[sel])))
+    # planning load = forecast x (1 + k2) + k1 x sigma[station, hour]: only two numbers are tuned
+    grid = [(k2, k1) for k2 in [0.0, 0.02, 0.04] for k1 in [0.0, 0.5, 1.0, 1.5]] if not fast else \
+        [(k2, k1) for k2 in [0.0, 0.03] for k1 in [0.0, 1.0]]
+    res = {}
+    zero_cost = None
+    for k2, k1 in grid:
+        out = Parallel(n_jobs=-1)(delayed(_bt_one)(*c, k2, k1 * sigma[s]) for s, c in cases)
+        res[(k2, k1)] = float(np.mean([o[0] for o in out]))
+        zero_cost = float(np.mean([o[1] for o in out]))
+        log(f"  k2(margin)={k2:.2f} k1(sigma)={k1:.1f}  mean cost/station-day={res[(k2, k1)]:.1f}  (shed-nothing {zero_cost:.1f})")
+    best = min(res, key=res.get)
+    metrics["c_backtest"] = dict(margin=best[0], k_sigma=best[1], mean_cost=res[best], shed_nothing_cost=zero_cost,
+                                 n_station_days=len(cases), grid={f"{k[0]}|{k[1]}": v for k, v in res.items()})
+    log("C best: margin", best[0], "k_sigma", best[1], res[best], "vs", zero_cost)
+
+    bundle = dict(model_b=model_b, cols_b=cols_b, model_a=model_a, cols_a=colsa, threshold=thr,
+                  margin=best[0], k_sigma=best[1], sigma=sigma, trained_at=time.strftime("%Y-%m-%d %H:%M"))
+    joblib.dump(bundle, ART / "bundle.joblib", compress=3)
+    metrics["model_size_mb"] = round(os.path.getsize(ART / "bundle.joblib") / 1e6, 2)
+    metrics["train_time_sec"] = round(time.time() - t0, 1)
+    metrics["a_top_features"] = {k: int(v) for k, v in imp_a.items()}
+    (ART / "metrics.json").write_text(json.dumps(metrics, indent=2))
+    log("saved", ART / "bundle.joblib", metrics["model_size_mb"], "MB in", metrics["train_time_sec"], "s")
+    return metrics
+
+
+# ----------------------------------------------------------------------------------------------- predict
+def predict(test_dir="data/test", out_dir="outputs", data_root="data", bundle=None, write=True):
+    t0 = time.time()
+    test_dir, data_root = Path(test_dir), Path(data_root)
+    if not data_root.is_absolute() and not data_root.exists():
+        data_root = ROOT / data_root
+    bundle = bundle or joblib.load(ART / "bundle.joblib")
+    feeders, cal, windows, a_rows, b_rows, supply = load_test(test_dir, data_root)
+    static = F.static_table(feeders)
+    fids = feeders["feeder_id"].tolist()
+    nf = len(fids)
+    st = feeders["grid_station"].to_numpy()
+    w = feeders["priority_weight"].to_numpy(float)
+    crit = feeders["critical"].to_numpy(int)
+    b_out, a_out, c_out, detail = [], [], [], {}
+    jobs = []
+    for wid, (panel, target) in windows.items():
+        dfb = F.day_features(panel, 7, cal, static)
+        pred = np.clip(bundle["model_b"].predict(dfb[bundle["cols_b"]]), 0, None) * dfb["L"].to_numpy()
+        pred24 = pred.reshape(24, nf)
+        bdf = pd.DataFrame({"window_id": wid, "feeder_id": dfb["feeder_id"], "date": target,
+                            "hour": dfb["hour"], "demand_mw": pred})
+        b_out.append(bdf)
+        ar = a_rows[a_rows.window_id == wid]
+        cmap = ar.groupby("feeder_id")["complaints_24h"].first()
+        compl = np.array([cmap.get(f, np.nan) for f in fids], float)
+        dfa = F.block_features(panel, 7, cal, static, pred24, compl)
+        prob = bundle["model_a"].predict_proba(dfa[bundle["cols_a"]])[:, 1]
+        a_out.append(pd.DataFrame({"window_id": wid, "feeder_id": dfa["feeder_id"], "date": target,
+                                   "block": dfa["block"], "trip_prob": prob}))
+        for s in np.unique(st):
+            sel = np.where(st == s)[0]
+            if supply is not None:
+                sv = supply[(supply.window_id == wid) & (supply.grid_station == s)].set_index("hour")["available_mw"]
+                avail = sv.reindex(range(24)).ffill().bfill().to_numpy(float)
+            else:
+                avail = np.full(24, np.inf)
+            jobs.append((wid, target, s, sel, pred24[:, sel].T, avail))
+    def station_buffer(s):
+        if "sigma" in bundle:                                   # per-hour buffer k1 x sigma[station, hour]
+            return bundle["k_sigma"] * np.asarray(bundle["sigma"].get(s, np.zeros(24)))
+        return bundle.get("buffer_mw", 0.0)                     # older bundles: flat MW buffer
+
+    plans = Parallel(n_jobs=-1)(delayed(plan_day)(fc, av, w[sel], crit[sel], bundle["margin"], station_buffer(s))
+                                for (_, _, s, sel, fc, av) in jobs)
+    for (wid, target, s, sel, fc, av), p in zip(jobs, plans):
+        for jj, j in enumerate(sel):
+            c_out.append(pd.DataFrame({"window_id": wid, "feeder_id": fids[j], "date": target,
+                                       "hour": range(24), "shed": p[jj]}))
+        exp = replay_cost(p, fc, av, w[sel], crit[sel], detail=True)
+        detail[(wid, s)] = dict(feeders=[fids[j] for j in sel], forecast=fc, avail=av, plan=p,
+                                expected=exp, zero=replay_cost(np.zeros_like(p), fc, av, w[sel], crit[sel]))
+    B = pd.concat(b_out)
+    A = pd.concat(a_out)
+    C = pd.concat(c_out)
+    keys_b = ["window_id", "feeder_id", "date", "hour"]
+    sub_b = b_rows.merge(B, on=keys_b, how="left")[["row_id", "demand_mw"]]
+    sub_c = b_rows.merge(C, on=keys_b, how="left")[["row_id", "shed"]]
+    sub_a = a_rows.merge(A, on=["window_id", "feeder_id", "date", "block"], how="left")[["row_id", "trip_prob"]]
+    # safety: any row we could not score gets a sensible default instead of NaN
+    sub_b["demand_mw"] = sub_b["demand_mw"].fillna(B["demand_mw"].median()).round(4)
+    sub_a["trip_prob"] = sub_a["trip_prob"].fillna(A["trip_prob"].mean()).round(5)
+    sub_a["trip_flag"] = (sub_a["trip_prob"] >= bundle["threshold"]).astype(int)
+    sub_c["shed"] = sub_c["shed"].fillna(0).astype(int)
+    assert len(sub_a) == len(a_rows) and len(sub_b) == len(b_rows) and len(sub_c) == len(b_rows)
+    runtime = time.time() - t0
+    if write:
+        out = Path(out_dir)
+        out.mkdir(parents=True, exist_ok=True)
+        sub_a.to_csv(out / "submission_a.csv", index=False)
+        sub_b.to_csv(out / "submission_b.csv", index=False)
+        sub_c.to_csv(out / "submission_c.csv", index=False)
+    return dict(sub_a=sub_a, sub_b=sub_b, sub_c=sub_c, A=A, B=B, C=C, detail=detail, feeders=feeders,
+                runtime_sec=runtime, threshold=bundle["threshold"], margin=bundle["margin"],
+                buffer_mw=float(bundle.get("k_sigma", bundle.get("buffer_mw", 0.0))),
+                buffer_desc=(f"+ {bundle['k_sigma']:.1f} x station error sigma (per hour)" if "sigma" in bundle
+                             else f"+ {bundle.get('buffer_mw', 0.0):.1f} MW"),
+                windows={wid: target for wid, (_, target) in windows.items()})

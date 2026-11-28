@@ -12,6 +12,7 @@
   python run.py demo [clf|reg|text]       # create a demo dataset + config to dry-run the whole thing
   python run.py fast                      # quick train (fewer models/trials) for a first working MVP
   python run.py report                    # rebuild REPORT.md (EDA + model card + architecture)
+  python run.py feeder-train | feeder-predict [--test_dir X --output Y] | feeder-app   # FEEDER-24
   python run.py reset                     # wipe artifacts/reports/submissions before the real run
 
   Use a different config:  python run.py train --config configs/other.yaml
@@ -29,17 +30,33 @@ ROOT = Path(__file__).resolve().parent
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["eda", "train", "all", "predict", "app", "api", "web", "demo", "fast", "report", "reset", "dlapp", "doctor"])
+    ap.add_argument("cmd", choices=["eda", "train", "all", "predict", "app", "api", "web", "demo", "fast", "report", "reset", "dlapp", "doctor",
+                                        "feeder-train", "feeder-predict", "feeder-app"])
     ap.add_argument("arg", nargs="?", default=None)
     ap.add_argument("--config", default=None)
     ap.add_argument("--input", default=None)
     ap.add_argument("--output", default=None)
     ap.add_argument("--proba", action="store_true")
     ap.add_argument("--port", default=None)
+    ap.add_argument("--test_dir", default="data/test")
+    ap.add_argument("--fast", action="store_true")
     a = ap.parse_args()
     if a.config:
         os.environ["MVP_CONFIG"] = str(Path(a.config).resolve())
 
+    if a.cmd == "feeder-train":
+        from feeder24.pipeline import train
+        train("data", fast=a.fast)
+        return
+    if a.cmd == "feeder-predict":
+        from feeder24.pipeline import predict
+        r = predict(a.test_dir, a.output or "outputs", "data")
+        print(f"wrote {a.output or 'outputs'}/submission_[abc].csv in {r['runtime_sec']:.1f}s")
+        return
+    if a.cmd == "feeder-app":
+        subprocess.run([sys.executable, "-m", "streamlit", "run", str(ROOT / "app" / "feeder_app.py"),
+                        "--server.port", a.port or "8503"], check=False)
+        return
     if a.cmd == "demo":
         from scripts.make_demo_data import make
         make(a.arg or "clf")
