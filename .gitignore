@@ -21,3 +21,5 @@ runs/
 *.pt
 artifacts/
 weights/
+outputs/latest/
+outputs/reports/

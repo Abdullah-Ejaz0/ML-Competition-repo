@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>FEEDER-24 control room</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232457A6'/%3E%3Cpath d='M18 4 8 18h7l-2 10 11-15h-7z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/app.css">
+<script>
+  // apply the saved theme before first paint (light is the default)
+  try {
+    const q = new URLSearchParams(location.search).get("theme");
+    const t = q || localStorage.getItem("feeder24-theme");
+    if (t === "dark" || t === "light") document.documentElement.dataset.theme = t;
+  } catch (e) {}
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="topbar">
+  <div class="brand">
+    <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7"/><path d="M18 4 8 18h7l-2 10 11-15h-7z"/></svg>
+    <div class="brand-text"><strong>FEEDER-24</strong><span>Lahore distribution control room</span></div>
+  </div>
+  <label class="day-picker">
+    <span>Plan for</span>
+    <select id="day" aria-label="Target day"></select>
+  </label>
+  <div class="run-status" id="run-status" role="status" aria-live="polite">
+    <span class="pulse"></span><span id="run-text">Connecting</span>
+  </div>
+  <button class="icon-btn" id="theme" type="button" aria-label="Switch to dark theme" title="Switch theme">
+    <svg class="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg>
+    <svg class="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+  </button>
+</header>
+
+<nav class="rail" aria-label="Sections">
+  <a href="#overview" data-page="overview"><svg viewBox="0 0 24 24"><path d="M3 12h18M7 12v7M12 12v7M17 12v7M5 5h14"/></svg><span>Overview</span></a>
+  <a href="#stations" data-page="stations"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="7" rx="1"/><path d="M8 10v4M16 10v4M5 14h14v7H5z"/></svg><span>Stations</span></a>
+  <a href="#alerts" data-page="alerts"><svg viewBox="0 0 24 24"><path d="M12 3 2 20h20L12 3Z"/><path d="M12 10v4M12 17v.5"/></svg><span>Alerts</span><b class="badge" id="alert-badge" hidden></b></a>
+  <a href="#whatif" data-page="whatif"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>What-if</span></a>
+  <a href="#assistant" data-page="assistant"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 10h8"/></svg><span>Assistant</span></a>
+  <a href="#reports" data-page="reports"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M9 13h6M9 17h6M9 9h3"/></svg><span>Reports</span></a>
+  <a href="#health" data-page="health"><svg viewBox="0 0 24 24"><path d="M3 12h4l2-5 4 10 2-5h6"/></svg><span>System health</span></a>
+</nav>
+
+<main id="main" tabindex="-1">
+  <div class="loading" id="loading">
+    <div class="busbar-loader" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+    <p id="loading-text">Running the forecast, trip-risk and shedding models on the latest data…</p>
+  </div>
+
+  <!-- OVERVIEW -->
+  <section class="page" id="page-overview" hidden>
+    <div class="page-head">
+      <h1 id="ov-title">Network plan</h1>
+      <p class="lede" id="ov-lede"></p>
+    </div>
+    <div class="sld" id="sld" aria-label="Grid stations"></div>
+    <dl class="kpis" id="kpis"></dl>
+    <div class="grid g-2">
+      <figure class="panel span-2"><figcaption><h2>Network demand vs available supply</h2><p>All five stations, after the shedding plan.</p></figcaption><div class="chart" id="ch-network"></div></figure>
+      <figure class="panel"><figcaption><h2>Trip risk by feeder</h2><p>Probability of an unplanned trip in each 6-hour block.</p></figcaption><div class="chart tall" id="ch-trip"></div></figure>
+      <figure class="panel"><figcaption><h2>Hourly demand forecast by feeder</h2><p>MW, from the 7-day history and tomorrow's weather.</p></figcaption><div class="chart tall" id="ch-demand"></div></figure>
+      <figure class="panel"><figcaption><h2>Feeders switched off per hour</h2><p>Stacked by grid station.</p></figcaption><div class="chart" id="ch-shed"></div></figure>
+      <figure class="panel"><figcaption><h2>Cost of the plan vs shedding nothing</h2><p>Replay of the control-room rules on the forecast.</p></figcaption><div class="chart" id="ch-cost"></div></figure>
+    </div>
+  </section>
+
+  <!-- STATIONS -->
+  <section class="page" id="page-stations" hidden>
+    <div class="page-head">
+      <h1>Station detail</h1>
+      <div class="seg" id="st-tabs" role="tablist" aria-label="Grid station"></div>
+    </div>
+    <dl class="kpis" id="st-kpis"></dl>
+    <div class="grid g-2">
+      <figure class="panel span-2"><figcaption><h2 id="st-load-title">Load by feeder vs supply</h2><p>Bars are what each feeder draws under the plan, including the pick-up surge after a switch-off.</p></figcaption><div class="chart" id="ch-st-load"></div></figure>
+      <figure class="panel span-2"><figcaption><h2>Switching plan</h2><p>Dark cells are hours the feeder is switched off. Critical feeders are marked ★ and are never shed.</p></figcaption><div class="chart" id="ch-st-plan"></div></figure>
+      <figure class="panel"><figcaption><h2>Headroom</h2><p>Spare supply after the plan (MW). Below zero the station breaker opens.</p></figcaption><div class="chart" id="ch-st-head"></div></figure>
+      <figure class="panel"><figcaption><h2>Trip risk</h2><p>Per feeder and block; ⚑ marks blocks above the trip cut-off.</p></figcaption><div class="chart" id="ch-st-trip"></div></figure>
+    </div>
+    <div class="panel table-wrap">
+      <h2>Feeder schedule</h2>
+      <table class="tbl" id="st-table"></table>
+    </div>
+  </section>
+
+  <!-- ALERTS -->
+  <section class="page" id="page-alerts" hidden>
+    <div class="page-head">
+      <h1>Alerts</h1>
+      <p class="lede">Raised automatically on every run. Acknowledge what you are handling and resolve it when done.</p>
+    </div>
+    <div class="grid g-2">
+      <figure class="panel"><figcaption><h2>Open alerts per day</h2></figcaption><div class="chart short" id="ch-al-day"></div></figure>
+      <figure class="panel"><figcaption><h2>By type</h2></figcaption><div class="chart short" id="ch-al-type"></div></figure>
+    </div>
+    <div class="filters" role="group" aria-label="Filter alerts">
+      <div class="seg" id="al-sev"></div>
+      <select id="al-cat" aria-label="Alert type"></select>
+      <select id="al-status" aria-label="Alert status">
+        <option value="open">Open</option><option value="acknowledged">Acknowledged</option><option value="resolved">Resolved</option><option value="all">All statuses</option>
+      </select>
+      <label class="check"><input type="checkbox" id="al-day" checked> Selected day only</label>
+    </div>
+    <ol class="alert-list" id="alert-list"></ol>
+  </section>
+
+  <!-- WHAT-IF -->
+  <section class="page" id="page-whatif" hidden>
+    <div class="page-head">
+      <h1>What-if simulator</h1>
+      <p class="lede">Change supply, demand or knock out a feeder. The plan is re-optimised as you move the controls.</p>
+    </div>
+    <div class="whatif">
+      <form class="panel controls" id="wi-form" onsubmit="return false">
+        <label>Grid station<select id="wi-station"></select></label>
+        <label>Supply change <output id="wi-supply-v">0%</output>
+          <input type="range" id="wi-supply" min="-40" max="20" step="1" value="-10"></label>
+        <label>Demand change <output id="wi-demand-v">0%</output>
+          <input type="range" id="wi-demand" min="-20" max="30" step="1" value="0"></label>
+        <label>Feeder failure<select id="wi-failed"><option value="">None</option></select></label>
+        <button type="button" class="btn ghost" id="wi-reset">Reset to today's plan</button>
+      </form>
+      <div class="wi-results">
+        <dl class="kpis compact" id="wi-kpis"></dl>
+        <figure class="panel"><figcaption><h2>Supply and load: current plan vs scenario</h2></figcaption><div class="chart" id="ch-wi-load"></div></figure>
+        <figure class="panel"><figcaption><h2>How the switching plan changes</h2><p>Blue: off in both. Amber: newly switched off. Grey: no longer needed.</p></figcaption><div class="chart" id="ch-wi-plan"></div></figure>
+      </div>
+    </div>
+  </section>
+
+  <!-- ASSISTANT -->
+  <section class="page" id="page-assistant" hidden>
+    <div class="page-head">
+      <h1>Control-room assistant</h1>
+      <p class="lede">Ask in plain English. Answers come from the live forecast, risk model, plan and simulator, for the day selected above.</p>
+    </div>
+    <div class="chat panel">
+      <ol class="chat-log" id="chat-log" aria-live="polite"></ol>
+      <div class="chips" id="chips"></div>
+      <form class="chat-form" id="chat-form">
+        <input id="chat-input" autocomplete="off" placeholder="Which feeders have the highest trip risk?" aria-label="Question">
+        <button class="btn" type="submit">Ask</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- REPORTS -->
+  <section class="page" id="page-reports" hidden>
+    <div class="page-head">
+      <h1>Reports</h1>
+      <p class="lede">A daily PDF and an Excel workbook are written automatically after every run.</p>
+    </div>
+    <div class="grid g-2">
+      <div class="panel">
+        <h2>Download</h2>
+        <ul class="downloads">
+          <li><a class="btn" id="dl-pdf" href="#">Daily report (PDF)</a><span id="dl-pdf-day"></span></li>
+          <li><a class="btn ghost" href="/api/report/workbook.xlsx">All results (Excel)</a><span>Forecast, risk, plan, alerts and checks for every day</span></li>
+          <li><a class="btn ghost" href="/api/submission/a.csv">submission_a.csv</a><span>Trip risk</span></li>
+          <li><a class="btn ghost" href="/api/submission/b.csv">submission_b.csv</a><span>Demand forecast</span></li>
+          <li><a class="btn ghost" href="/api/submission/c.csv">submission_c.csv</a><span>Shedding plan</span></li>
+        </ul>
+        <h2 class="mt">Generated files</h2>
+        <table class="tbl" id="rep-table"></table>
+      </div>
+      <div class="panel pdf-preview"><h2>Preview</h2><iframe id="pdf-frame" title="Daily report preview"></iframe></div>
+    </div>
+  </section>
+
+  <!-- HEALTH -->
+  <section class="page" id="page-health" hidden>
+    <div class="page-head">
+      <h1>System health</h1>
+      <p class="lede" id="hl-lede">Models, data, drift, predictions and the automatic pipeline are checked on every run.</p>
+    </div>
+    <div class="areas" id="hl-areas"></div>
+    <div class="grid g-2">
+      <figure class="panel"><figcaption><h2>Accuracy: training fit, cross-validation, unseen months</h2><p>Demand RMSE (MW, lower is better) and trip AUC (higher is better).</p></figcaption><div class="chart" id="ch-hl-acc"></div></figure>
+      <figure class="panel"><figcaption><h2>Drift against training data</h2><p>Population stability index. Above 0.10 watch, above 0.25 retrain.</p></figcaption><div class="chart" id="ch-hl-drift"></div></figure>
+      <figure class="panel"><figcaption><h2>Raw-data problems fixed per day</h2><p>Meter readings corrected or ignored before forecasting.</p></figcaption><div class="chart" id="ch-hl-dq"></div></figure>
+      <figure class="panel"><figcaption><h2>Automatic runs</h2><p>Run time and open alerts for each run.</p></figcaption><div class="chart" id="ch-hl-runs"></div></figure>
+    </div>
+    <div class="panel table-wrap"><h2>All checks</h2><table class="tbl" id="hl-table"></table></div>
+  </section>
+</main>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<script src="/vendor/plotly.min.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

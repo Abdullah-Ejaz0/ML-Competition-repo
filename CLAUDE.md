@@ -15,6 +15,7 @@ The build runs 12:00–18:00, followed by live judging. The deliverable is a wor
   - Task B: LightGBM with Huber loss on the residual vs the 7-day profile, 3 seeds.
   - Task A: small-tree LightGBM averaged over 3 seeds, using out-of-fold B forecasts as features.
   - Task C: margin `k2` and station buffer `k1·σ` tuned on backtest days.
+- `feeder24/web/`: control-room website (`python run.py web`, port 8080): `engine.py` (watcher, alerts, health checks, what-if), `assistant.py` (offline plain-English Q&A), `reports.py` (PDF + xlsx), `server.py` (FastAPI), `static/` (UI).
 - `app/feeder_app.py`: Streamlit UI (`python run.py app`, port 8503).
 - `tests/test_feeder24.py`: must stay green (`python -m pytest tests -q`).
 
