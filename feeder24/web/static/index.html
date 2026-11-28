@@ -140,7 +140,17 @@
     <div class="st-picker" id="st-tabs" role="tablist" aria-label="Grid stations"></div>
     <dl class="kpis" id="st-kpis"></dl>
     <div class="grid g-2">
-      <figure class="panel span-2"><figcaption><h2 id="st-load-title">Load by feeder vs supply</h2><p>Bars are what each feeder draws under the plan, including the pick-up surge after a switch-off.</p></figcaption><div class="chart" id="ch-st-load"></div></figure>
+      <figure class="panel span-2">
+        <figcaption class="st-load-head">
+          <div>
+            <h2 id="st-load-title">Load by feeder vs supply</h2>
+            <p>Bars show what each feeder draws under the plan (including post-shedding pick-up surge). Click buttons below to show or hide series.</p>
+          </div>
+          <div class="usage-legend" id="st-usage-legend" aria-label="Feeder usage color key"></div>
+        </figcaption>
+        <div class="series-bar" id="st-series-bar" role="group" aria-label="Toggle chart series"></div>
+        <div class="chart" id="ch-st-load"></div>
+      </figure>
       <figure class="panel span-2"><figcaption><h2>Switching plan</h2><p>Dark cells are hours the feeder is switched off. Critical feeders are marked ★ and are never shed.</p></figcaption><div class="chart" id="ch-st-plan"></div></figure>
       <figure class="panel"><figcaption><h2>Headroom</h2><p>Spare supply after the plan (MW). Below zero the station breaker opens.</p></figcaption><div class="chart" id="ch-st-head"></div></figure>
       <figure class="panel"><figcaption><h2>Trip risk</h2><p>Per feeder and block; ⚑ marks blocks above the trip cut-off.</p></figcaption><div class="chart" id="ch-st-trip"></div></figure>

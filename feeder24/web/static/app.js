@@ -5,7 +5,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const S = { status: null, lastRun: null, day: null, page: "overview", station: null, dayData: {}, alerts: null, health: null,
             sev: "all", wiTimer: null, chatInit: false,
-            ovStation: null, ovStView: "cards", ovTab: "network", ovAlertsOpen: false, stShowAll: false, ec: {} };
+            ovStation: null, ovStView: "cards", ovTab: "network", ovAlertsOpen: false, stShowAll: false, stHidden: {}, ec: {} };
 const BLOCKS = ["00–06", "06–12", "12–18", "18–24"];
 const HOURS = [...Array(24).keys()];
 const fmt = (v, d = 1) => v == null ? "–" : Number(v).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -492,12 +492,106 @@ async function renderStation() {
     { label: "Breaker risk hours", value: s.overload_hours.length, cls: s.overload_hours.length ? "bad" : "good" },
   ]);
   $("#st-load-title").textContent = `${s.station}: load by feeder vs supply`;
-  const pal = ["#2457A6", "#4F7CC4", "#7FA5DB", "#C98A00", "#E0B44C", "#2E7D4F", "#5DA77D", "#7A5BB5", "#A08AD0", "#C0392B"];
-  plot("ch-st-load", [
-    ...s.drawn.map((row, i) => ({ type: "bar", name: labels[i], x: HOURS, y: row, marker: { color: pal[i % pal.length] }, hovertemplate: `${labels[i]} %{y:.2f} MW<extra></extra>` })),
-    { x: HOURS, y: HOURS.map(h => s.forecast.reduce((a, f) => a + f[h], 0)), name: "Forecast demand", line: { color: c.ink, dash: "dot", width: 2, shape: "hv" } },
-    { x: HOURS, y: s.supply, name: "Available supply", line: { color: c.red, width: 3, shape: "hv" } },
-  ], { barmode: "stack", xaxis: { dtick: 1, title: { text: "Hour" } }, yaxis: { title: { text: "MW" } } });
+
+  // Color feeders by their daily usage (MWh) into 4 clear tiers with distinct shades per tier
+  const TIER_SHADES = {
+    high: ["#DC2626", "#EA580C", "#E11D48"],
+    medHigh: ["#D97706", "#EAB308", "#CA8A04"],
+    medium: ["#2563EB", "#3B82F6", "#0284C7"],
+    low: ["#059669", "#0D9488", "#10B981"],
+  };
+  const totals = s.drawn.map((row, i) => ({
+    i, id: s.feeders[i], label: labels[i], row, mwh: row.reduce((a, v) => a + v, 0),
+  }));
+  const sortedByUsage = [...totals].sort((a, b) => b.mwh - a.mwh);
+  const nF = sortedByUsage.length || 1;
+  const tierCounts = { high: 0, medHigh: 0, medium: 0, low: 0 };
+  sortedByUsage.forEach((f, rank) => {
+    const q = rank / nF;
+    const tier = q < 0.25 ? "high" : q < 0.5 ? "medHigh" : q < 0.75 ? "medium" : "low";
+    f.tier = tier;
+    f.color = TIER_SHADES[tier][tierCounts[tier] % TIER_SHADES[tier].length];
+    tierCounts[tier]++;
+  });
+
+  // Usage color legend
+  $("#st-usage-legend").innerHTML = `<span class="usage-legend-title">Feeder usage:</span>`
+    + [
+      ["High", TIER_SHADES.high[0]],
+      ["Med-high", TIER_SHADES.medHigh[0]],
+      ["Medium", TIER_SHADES.medium[0]],
+      ["Low", TIER_SHADES.low[0]],
+    ].map(([name, col]) => `<span class="usage-key"><i class="usage-dot" style="background:${col}"></i>${name}</span>`).join("");
+
+  if (!S.stHidden[s.station]) S.stHidden[s.station] = {};
+  const hiddenMap = S.stHidden[s.station];
+
+  const drawStLoad = () => {
+    const traces = [];
+    // Stack heaviest feeders at bottom for visual stability
+    sortedByUsage.forEach(f => {
+      if (hiddenMap[f.id]) return;
+      traces.push({
+        type: "bar", name: f.label, x: HOURS, y: f.row,
+        marker: { color: f.color, line: { color: c.panel, width: 0.6 } },
+        hovertemplate: `${f.label}: %{y:.2f} MW (${fmt(f.mwh, 1)} MWh/day)<extra></extra>`,
+      });
+    });
+    if (!hiddenMap.__demand) {
+      traces.push({
+        x: HOURS, y: HOURS.map(h => s.forecast.reduce((a, f) => a + f[h], 0)),
+        name: "Forecast demand", line: { color: c.ink, dash: "dot", width: 2, shape: "hv" },
+      });
+    }
+    if (!hiddenMap.__supply) {
+      traces.push({
+        x: HOURS, y: s.supply,
+        name: "Available supply", line: { color: c.red, width: 3, shape: "hv" },
+      });
+    }
+    plot("ch-st-load", traces, {
+      barmode: "stack", showlegend: false,
+      margin: { l: 48, r: 12, t: 10, b: 40 },
+      xaxis: { dtick: 1, title: { text: "Hour" } },
+      yaxis: { title: { text: "MW" } },
+    });
+  };
+
+  const renderSeriesBar = () => {
+    const bar = $("#st-series-bar");
+    const lineBtns = [
+      { key: "__supply", label: "Available supply", cls: "line", col: c.red },
+      { key: "__demand", label: "Forecast demand", cls: "dash", col: c.ink },
+    ].map(l => `<button type="button" class="series-btn" data-key="${l.key}" aria-pressed="${!hiddenMap[l.key]}">
+      <i class="swatch ${l.cls}" style="background:${l.col};color:${l.col}"></i>${l.label}
+    </button>`).join("");
+
+    const feederBtns = sortedByUsage.map(f => `<button type="button" class="series-btn" data-key="${f.id}" aria-pressed="${!hiddenMap[f.id]}" title="Click to show or hide ${f.label}">
+      <i class="swatch" style="background:${f.color}"></i>${esc(f.label)}<span class="mwh">${fmt(f.mwh, 0)} MWh</span>
+    </button>`).join("");
+
+    bar.innerHTML = `<div class="series-group">${lineBtns}</div><span class="series-sep" aria-hidden="true"></span>`
+      + `<div class="series-group">${feederBtns}</div>`
+      + `<div class="series-bulk"><button type="button" data-bulk="all">Show all</button><button type="button" data-bulk="feeders-off">Hide feeders</button></div>`;
+
+    $$("button[data-key]", bar).forEach(btn => btn.onclick = () => {
+      const k = btn.dataset.key;
+      hiddenMap[k] = !hiddenMap[k];
+      btn.setAttribute("aria-pressed", String(!hiddenMap[k]));
+      drawStLoad();
+    });
+    bar.querySelector('[data-bulk="all"]').onclick = () => {
+      Object.keys(hiddenMap).forEach(k => delete hiddenMap[k]);
+      renderSeriesBar(); drawStLoad();
+    };
+    bar.querySelector('[data-bulk="feeders-off"]').onclick = () => {
+      sortedByUsage.forEach(f => { hiddenMap[f.id] = true; });
+      renderSeriesBar(); drawStLoad();
+    };
+  };
+
+  renderSeriesBar();
+  drawStLoad();
   plot("ch-st-plan", [{ type: "heatmap", z: s.plan, x: HOURS, y: labels, colorscale: [[0, c.panel2], [1, c.ink]], showscale: false, xgap: 2, ygap: 2,
     hovertemplate: "%{y} %{x}:00 %{z}<extra>1 = switched off</extra>" }],
     { hovermode: "closest", margin: { l: 64, r: 8, t: 4, b: 30 }, xaxis: { dtick: 1 }, yaxis: { autorange: "reversed" }, height: undefined });
