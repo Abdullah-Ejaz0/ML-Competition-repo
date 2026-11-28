@@ -41,11 +41,29 @@ def folder_key(path: str) -> str:
 
 @st.cache_data(show_spinner=False)
 def run_models(path: str, key: str, bundle_mtime: float):
-    return predict(path, out_dir=str(ROOT / "outputs"), data_root=str(ROOT / "data"), write=True)
+    # downloads are served from memory; the app never overwrites the submission files in outputs/
+    return predict(path, data_root=str(ROOT / "data"), write=False)
+
+
+@st.cache_data(show_spinner=False)
+def load_diagnostics(mtime: float):
+    import joblib
+    return joblib.load(ART / "diagnostics.joblib")
 
 
 bundle_path = ART / "bundle.joblib"
 metrics = json.loads((ART / "metrics.json").read_text()) if (ART / "metrics.json").exists() else {}
+
+with st.sidebar:
+    page = st.radio("Page", ["⚡ Control room", "📊 Model quality"], horizontal=True, label_visibility="collapsed")
+if page.endswith("Model quality"):
+    diag_path = ART / "diagnostics.joblib"
+    if not diag_path.exists():
+        st.warning("No diagnostics yet. Run `python run.py train` to create them.")
+        st.stop()
+    from app.quality_page import render  # noqa: E402
+    render(load_diagnostics(diag_path.stat().st_mtime), metrics)
+    st.stop()
 
 st.title("⚡ FEEDER-24 — next-day load, trip risk and shedding plan")
 with st.sidebar:

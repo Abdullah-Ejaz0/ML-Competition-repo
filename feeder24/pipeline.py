@@ -282,8 +282,8 @@ def train(data_root="data", fast=False, test_dir_for_supply="data/test"):
         for i in warm:
             t = tlist[i]
             true = panel.clean[t][:, sel]
-            ok = ~np.isnan(true).any(axis=1)
-            E.append(np.where(ok, np.nansum(true - pred_by_t[t][:, sel], axis=1), np.nan))
+            all_on = ~np.isnan(true).any(axis=1)
+            E.append(np.where(all_on, np.nansum(true - pred_by_t[t][:, sel], axis=1), np.nan))
         sd = np.nanstd(np.array(E), axis=0)
         sd = np.where(np.isnan(sd), np.nanmean(sd), sd)
         sigma[s] = (np.roll(sd, 1) + sd + np.roll(sd, -1)) / 3
@@ -323,6 +323,44 @@ def train(data_root="data", fast=False, test_dir_for_supply="data/test"):
     metrics["c_backtest"] = dict(margin=best[0], k_sigma=best[1], mean_cost=res[best], shed_nothing_cost=zero_cost,
                                  n_station_days=len(cases), grid={f"{k[0]}|{k[1]}": v for k, v in res.items()})
     log("C best: margin", best[0], "k_sigma", best[1], res[best], "vs", zero_cost)
+
+    # ------------------------------------------------------------------ diagnostics for the "Model quality" page
+    log("diagnostics: train fit, forward test, out-of-fold predictions")
+    Lv = dfb["L"].to_numpy()
+    st_of = dict(zip(feeders["feeder_id"], feeders["grid_station"]))
+    diag_b = pd.DataFrame({
+        "date": dfb["date"].to_numpy()[ok], "hour": dfb["hour"].to_numpy()[ok],
+        "feeder_id": dfb["feeder_id"].to_numpy()[ok],
+        "y_mw": (dfb["y"].to_numpy() * Lv)[ok].astype(np.float32),
+        "pred_mw": (oof_b * Lv)[ok].astype(np.float32),
+        "base_mw": (dfb["prof"].to_numpy() * Lv)[ok].astype(np.float32),
+    })
+    diag_b["station"] = diag_b["feeder_id"].map(st_of)
+    diag_a = pd.DataFrame({"date": dfa["date"], "block": dfa["block"], "y": ya, "p": oof_a.astype(np.float32)})
+    fit = {"b_train_rmse": b_metrics(dfb, model_b.predict(dfb[cols_b]), ok)["rmse"], "b_cv_rmse": mb["rmse"],
+           "a_train_auc": float(roc_auc_score(ya, model_a.predict_proba(dfa[colsa])[:, 1])),
+           "a_cv_auc": metrics["a_cv"]["auc"]}
+    if not fast:   # forward test: train on data before Mar 2026, score Mar-Jun 2026 (how the real test works)
+        cut = pd.Timestamp("2026-03-01")
+        trb = (dfb["date"] < cut - pd.Timedelta(days=7)).to_numpy() & ok
+        teb = (dfb["date"] >= cut).to_numpy()
+        mf = fit_b(dfb.loc[trb, cols_b], dfb.loc[trb, "y"], dfb.loc[trb, "L"], params)
+        pf = np.full(len(dfb), np.nan)
+        pf[teb] = mf.predict(dfb.loc[teb, cols_b])
+        fit["b_forward_rmse"] = b_metrics(dfb, pf, teb)["rmse"]
+        fit["b_forward_baseline_rmse"] = b_metrics(dfb, dfb["prof"].to_numpy(), teb)["rmse"]
+        tra = (dfa["date"] < cut - pd.Timedelta(days=7)).to_numpy()
+        tea = (dfa["date"] >= cut).to_numpy()
+        pa = SeedBagA(ap).fit(dfa.loc[tra, colsa], dfa.loc[tra, "trip"]).predict_proba(dfa.loc[tea, colsa])[:, 1]
+        fit["a_forward_auc"] = float(roc_auc_score(ya[tea], pa))
+        fit["a_forward_f1"] = float(f1_score(ya[tea], pa >= thr))
+        fit["a_forward_mean_pred"], fit["a_forward_rate"] = float(pa.mean()), float(ya[tea].mean())
+    metrics["fit_check"] = fit
+    log("fit check:", {k: round(v, 4) for k, v in fit.items()})
+    joblib.dump(dict(b=diag_b, a=diag_a, fit=fit, c_grid={f"{k[0]}|{k[1]}": v for k, v in res.items()},
+                     c_best=best, c_zero=zero_cost, sigma=sigma, threshold=thr,
+                     a_importance=pd.Series(model_a.feature_importances_, colsa).sort_values(ascending=False)),
+                ART / "diagnostics.joblib", compress=3)
 
     bundle = dict(model_b=model_b, cols_b=cols_b, model_a=model_a, cols_a=colsa, threshold=thr,
                   margin=best[0], k_sigma=best[1], sigma=sigma, trained_at=time.strftime("%Y-%m-%d %H:%M"))
