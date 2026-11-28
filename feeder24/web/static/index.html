@@ -55,42 +55,24 @@
   <!-- OVERVIEW -->
   <section class="page" id="page-overview" hidden>
     <div class="page-head ov-head">
-      <div class="ov-head-main">
-        <div class="ov-title-row">
-          <h1 id="ov-title">Network plan</h1>
-          <span class="status-pill" id="ov-pill"></span>
-        </div>
-        <p class="lede" id="ov-lede"></p>
+      <div class="ov-title-row">
+        <h1 id="ov-title">Network plan</h1>
+        <span class="status-pill" id="ov-pill"></span>
       </div>
     </div>
 
     <div class="ov-kpis" id="kpis" role="region" aria-label="Key metrics"></div>
-
-    <!-- Expandable quick alerts drawer (toggled from Risk & Alerts KPI) -->
-    <section class="ov-drawer panel" id="ov-alerts-drawer" hidden aria-label="Today's critical alerts">
-      <div class="drawer-head">
-        <div>
-          <h2>Critical alerts &amp; high-risk feeders</h2>
-          <p class="muted" id="ov-alerts-sub"></p>
-        </div>
-        <div class="drawer-actions">
-          <a class="btn small ghost" href="#alerts">All alerts →</a>
-          <button class="icon-btn small-close" type="button" id="ov-alerts-close" aria-label="Close alerts preview">✕</button>
-        </div>
-      </div>
-      <div class="ov-alerts-body" id="ov-alerts-body"></div>
-    </section>
 
     <!-- Grid Stations Section -->
     <section class="panel ov-stations" aria-label="Grid stations">
       <div class="section-bar">
         <div>
           <h2>132 kV Grid Stations</h2>
-          <p class="muted">Click any station to inspect its 24-hour load profile and switching summary.</p>
+          <p class="muted">Select a station for a quick summary or jump to Stations for full feeder schedules.</p>
         </div>
         <div class="seg" id="ov-st-view" role="tablist" aria-label="Station view mode">
-          <button type="button" role="tab" data-view="cards" aria-selected="true">Station gauges</button>
-          <button type="button" role="tab" data-view="compare" aria-selected="false">Compare all</button>
+          <button type="button" role="tab" data-view="cards" aria-selected="true">Gauges</button>
+          <button type="button" role="tab" data-view="compare" aria-selected="false">Compare</button>
         </div>
       </div>
 
@@ -102,7 +84,7 @@
         <div class="echart-box" id="ec-st-compare"></div>
       </div>
 
-      <!-- Expandable Station Quick-Inspect Drawer -->
+      <!-- Compact Station Quick Summary (links out to Stations tab for deep dive) -->
       <div class="st-drawer" id="ov-st-drawer" hidden>
         <div class="drawer-head">
           <div class="st-drawer-title">
@@ -111,45 +93,35 @@
             <span class="muted" id="ov-st-peak-note"></span>
           </div>
           <div class="drawer-actions">
-            <button class="btn small" type="button" id="ov-st-open">Open full station view →</button>
-            <button class="icon-btn small-close" type="button" id="ov-st-close" aria-label="Close station detail">✕</button>
+            <button class="btn small" type="button" id="ov-st-open">Open in Stations →</button>
+            <button class="icon-btn small-close" type="button" id="ov-st-close" aria-label="Close station summary">✕</button>
           </div>
         </div>
         <div class="st-drawer-metrics" id="ov-st-metrics"></div>
-        <div class="st-drawer-grid">
-          <div class="st-drawer-chart-wrap">
-            <div class="sub-label">24-hour load vs available supply (MW)</div>
-            <div class="echart-box sm" id="ec-st-detail"></div>
-          </div>
-          <div class="st-drawer-feeders">
-            <div class="sub-label">Feeders affected today</div>
-            <div class="feeder-chips" id="ov-st-feeders"></div>
-          </div>
-        </div>
       </div>
     </section>
 
-    <!-- On-demand Analytics (Progressive Disclosure) -->
-    <section class="panel ov-analytics" aria-label="Detailed analytics">
+    <!-- On-demand Network Analytics -->
+    <section class="panel ov-analytics" aria-label="Network analytics">
       <div class="section-bar">
         <div>
-          <h2 id="ov-an-title">Network demand vs available supply</h2>
-          <p class="muted" id="ov-an-sub">All five stations combined, before and after the shedding plan.</p>
+          <h2 id="ov-an-title">Network load vs supply</h2>
+          <p class="muted" id="ov-an-sub">All stations combined, before and after the shedding plan.</p>
         </div>
         <div class="seg ov-an-tabs" id="ov-an-tabs" role="tablist" aria-label="Analytics charts">
           <button type="button" role="tab" data-tab="network" aria-selected="true">Load vs supply</button>
           <button type="button" role="tab" data-tab="shed" aria-selected="false">Shedding</button>
+          <button type="button" role="tab" data-tab="cost" aria-selected="false">Cost savings</button>
           <button type="button" role="tab" data-tab="trip" aria-selected="false">Trip risk</button>
           <button type="button" role="tab" data-tab="demand" aria-selected="false">Feeder demand</button>
-          <button type="button" role="tab" data-tab="cost" aria-selected="false">Cost savings</button>
         </div>
       </div>
       <div class="ov-chart-stage">
         <div class="chart" id="ch-network"></div>
         <div class="chart" id="ch-shed" hidden></div>
+        <div class="chart" id="ch-cost" hidden></div>
         <div class="chart tall" id="ch-trip" hidden></div>
         <div class="chart tall" id="ch-demand" hidden></div>
-        <div class="chart" id="ch-cost" hidden></div>
       </div>
     </section>
   </section>

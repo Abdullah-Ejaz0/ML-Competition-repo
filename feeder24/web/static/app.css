@@ -94,19 +94,19 @@ main { margin-left: var(--rail); padding: calc(var(--top) + 24px) 28px 48px; max
 
 /* 4-card interactive KPI strip */
 .ov-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 20px; }
-.ov-kpi { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 4px; padding: 16px 18px;
+.ov-kpi { position: relative; display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 4px; padding: 16px 18px;
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); color: inherit; font: inherit; cursor: pointer;
   transition: border-color .15s, box-shadow .15s, transform .15s; }
+.ov-kpi::after { content: "↗"; position: absolute; top: 12px; right: 14px; font-size: .85rem; color: var(--muted); opacity: 0; transition: opacity .15s; }
 .ov-kpi:hover { border-color: var(--blue); box-shadow: 0 4px 14px rgba(29, 39, 51, .06); transform: translateY(-1px); }
-.ov-kpi[aria-expanded="true"], .ov-kpi.active { border-color: var(--blue); background: var(--blue-soft); }
-.ov-kpi-label { font-size: .82rem; color: var(--muted); font-weight: 500; }
+.ov-kpi:hover::after { opacity: 1; color: var(--blue); }
+.ov-kpi-label { font-size: .82rem; color: var(--muted); font-weight: 500; padding-right: 16px; }
 .ov-kpi-val { font-family: var(--display); font-variant-numeric: tabular-nums; font-size: 1.75rem; font-weight: 600; line-height: 1.15; color: var(--ink); }
-.ov-kpi-val small { font-size: .9rem; font-weight: 400; color: var(--muted); margin-left: 4px; font-family: var(--body); }
+.ov-kpi-val small { font-size: .88rem; font-weight: 400; color: var(--muted); margin-left: 4px; font-family: var(--body); }
 .ov-kpi.warn .ov-kpi-val { color: var(--amber); }
 .ov-kpi.bad .ov-kpi-val { color: var(--red); }
 .ov-kpi.good .ov-kpi-val { color: var(--green); }
-.ov-kpi-sub { font-size: .8rem; color: var(--muted); margin-top: 2px; display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 8px; }
-.ov-kpi-hint { color: var(--blue); font-weight: 500; white-space: nowrap; }
+.ov-kpi-sub { font-size: .8rem; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 
 /* Section bar & drawers */
 .section-bar { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 18px; margin-bottom: 16px; }

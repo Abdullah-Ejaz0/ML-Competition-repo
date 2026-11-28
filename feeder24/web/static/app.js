@@ -198,70 +198,36 @@ function renderOvStationDrawer(d, stationId) {
     const active = card.dataset.st === stationId;
     card.setAttribute("aria-expanded", String(active));
     const caret = card.querySelector(".st-caret");
-    if (caret) caret.textContent = active ? "Hide ▴" : "Inspect ▾";
+    if (caret) caret.textContent = active ? "Hide ▴" : "Summary ▾";
   });
   if (!stationId) { drawer.hidden = true; return; }
 
   const s = d.stations.find(x => x.station === stationId);
   if (!s) { drawer.hidden = true; return; }
 
-  const c = C();
   const dem = HOURS.map(h => s.forecast.reduce((a, f) => a + f[h], 0));
-  const drawn = HOURS.map(h => s.drawn.reduce((a, f) => a + f[h], 0));
   const pk = dem.indexOf(Math.max(...dem));
   const off = s.plan.flat().reduce((a, b) => a + b, 0);
   const state = s.overload_hours.length ? "overload" : s.short_hours ? "short" : "ok";
-  const badgeWord = { overload: "Breaker risk", short: "Covered by plan", ok: "Healthy supply" }[state];
+  const badgeWord = { overload: "Breaker risk", short: "Shedding active", ok: "Healthy supply" }[state];
   const badgeCls = { overload: "fail", short: "warn", ok: "pass" }[state];
 
-  $("#ov-st-name").textContent = `${s.station} — Station Snapshot`;
+  $("#ov-st-name").textContent = s.station;
   const badge = $("#ov-st-badge");
   badge.textContent = badgeWord;
   badge.className = `tag ${badgeCls}`;
-  $("#ov-st-peak-note").textContent = `Peak demand at ${String(pk).padStart(2, "0")}:00`;
+  $("#ov-st-peak-note").textContent = `Peak at ${String(pk).padStart(2, "0")}:00`;
 
   $("#ov-st-metrics").innerHTML = [
     { label: "Peak demand", val: `${fmt(dem[pk])} MW`, cls: "" },
     { label: "Hours short", val: `${s.short_hours} h`, cls: s.short_hours ? "warn" : "good" },
-    { label: "Feeder-h switched off", val: `${off}`, cls: "" },
-    { label: "Tightest headroom", val: `${fmt(s.headroom_min)} MW`, cls: s.headroom_min < 0 ? "bad" : s.headroom_min < 1 ? "warn" : "good" },
+    { label: "Feeder-h off", val: `${off}`, cls: "" },
+    { label: "Min headroom", val: `${fmt(s.headroom_min)} MW`, cls: s.headroom_min < 0 ? "bad" : s.headroom_min < 1 ? "warn" : "good" },
   ].map(m => `<div class="st-metric ${m.cls}"><span>${m.label}</span><strong>${m.val}</strong></div>`).join("");
-
-  const thr = S.status?.threshold ?? 0.5;
-  const feederRows = s.feeders.map((f, i) => ({
-    id: f, crit: s.critical[i], offH: s.plan[i].reduce((a, b) => a + b, 0), maxTrip: Math.max(...s.trip[i])
-  })).filter(f => f.offH > 0 || f.maxTrip >= thr)
-    .sort((a, b) => (b.offH - a.offH) || (b.maxTrip - a.maxTrip));
-
-  $("#ov-st-feeders").innerHTML = feederRows.length
-    ? feederRows.map(f => `<div class="feeder-chip">
-        <span><b>${esc(f.id)}</b>${f.crit ? " ★" : ""}</span>
-        <span class="fc-meta">
-          ${f.offH ? `<span class="tag info">${f.offH}h off</span>` : ""}
-          ${f.maxTrip >= thr ? `<span class="tag warning">${Math.round(f.maxTrip * 100)}% risk</span>` : ""}
-        </span></div>`).join("")
-    : `<div class="muted">No feeders switched off or above trip-risk threshold at this station.</div>`;
 
   $("#ov-st-open").onclick = () => { S.station = s.station; location.hash = "stations"; };
   $("#ov-st-close").onclick = () => renderOvStationDrawer(d, null);
-
   drawer.hidden = false;
-  ecMount("st-detail", $("#ec-st-detail"), {
-    animationDuration: 300,
-    tooltip: { trigger: "axis", backgroundColor: c.panel, borderColor: c.line, textStyle: { color: c.ink, fontSize: 12 } },
-    legend: { top: 0, left: 0, textStyle: { color: c.muted, fontSize: 11 } },
-    grid: { left: 42, right: 14, top: 34, bottom: 26 },
-    xAxis: { type: "category", data: HOURS.map(h => `${String(h).padStart(2, "0")}:00`), axisLine: { lineStyle: { color: c.line } }, axisLabel: { color: c.muted, fontSize: 10, interval: 2 } },
-    yAxis: { type: "value", splitLine: { lineStyle: { color: c.line, type: "dashed" } }, axisLabel: { color: c.muted, fontSize: 10 } },
-    series: [
-      { name: "Load after plan", type: "line", step: "end", showSymbol: false, data: drawn.map(v => +v.toFixed(2)),
-        lineStyle: { color: c.blue, width: 2 }, areaStyle: { color: c.blueSoft, opacity: 0.85 }, itemStyle: { color: c.blue } },
-      { name: "Forecast demand", type: "line", step: "end", showSymbol: false, data: dem.map(v => +v.toFixed(2)),
-        lineStyle: { color: c.ink, width: 1.8, type: "dashed" }, itemStyle: { color: c.ink } },
-      { name: "Available supply", type: "line", step: "end", showSymbol: false, data: s.supply.map(v => +v.toFixed(2)),
-        lineStyle: { color: c.red, width: 2.5 }, itemStyle: { color: c.red } },
-    ],
-  });
 }
 
 function renderOvCompare(d) {
@@ -279,16 +245,16 @@ function renderOvCompare(d) {
     return +s.supply[pk].toFixed(1);
   });
   const ch = ecMount("st-compare", $("#ec-st-compare"), {
-    animationDuration: 320,
-    tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: c.panel, borderColor: c.line, textStyle: { color: c.ink, fontSize: 12 } },
-    legend: { top: 0, left: 0, textStyle: { color: c.muted, fontSize: 12 } },
-    grid: { left: 48, right: 16, top: 40, bottom: 32 },
+    animationDuration: 300,
+    tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, backgroundColor: c.panel, borderColor: c.line, textStyle: { color: c.ink, fontSize: 12 }, valueFormatter: v => `${v} MW` },
+    legend: { top: 4, left: 0, itemGap: 18, textStyle: { color: c.muted, fontSize: 12 } },
+    grid: { left: 58, right: 16, top: 48, bottom: 28 },
     xAxis: { type: "category", data: names, axisLine: { lineStyle: { color: c.line } }, axisLabel: { color: c.ink, fontWeight: 600, fontSize: 13 } },
-    yAxis: { type: "value", name: "MW", nameTextStyle: { color: c.muted }, splitLine: { lineStyle: { color: c.line, type: "dashed" } }, axisLabel: { color: c.muted } },
+    yAxis: { type: "value", splitLine: { lineStyle: { color: c.line, type: "dashed" } }, axisLabel: { color: c.muted, formatter: "{value} MW" } },
     series: [
-      { name: "Forecast peak demand", type: "bar", barMaxWidth: 26, data: peakDem, itemStyle: { color: c.line, borderRadius: [4, 4, 0, 0] } },
-      { name: "Planned load at peak", type: "bar", barMaxWidth: 26, data: peakOn, itemStyle: { color: c.blue, borderRadius: [4, 4, 0, 0] } },
-      { name: "Available supply at peak", type: "bar", barMaxWidth: 26, data: peakSup, itemStyle: { color: c.red, borderRadius: [4, 4, 0, 0] } },
+      { name: "Forecast peak", type: "bar", barMaxWidth: 26, data: peakDem, itemStyle: { color: c.line, borderRadius: [4, 4, 0, 0] } },
+      { name: "Planned load", type: "bar", barMaxWidth: 26, data: peakOn, itemStyle: { color: c.blue, borderRadius: [4, 4, 0, 0] } },
+      { name: "Available supply", type: "bar", barMaxWidth: 26, data: peakSup, itemStyle: { color: c.red, borderRadius: [4, 4, 0, 0] } },
     ],
   });
   if (ch) {
@@ -302,58 +268,41 @@ async function renderOverview() {
   if (!S.alerts) S.alerts = await api("/api/alerts");
   const dayAlerts = S.alerts.filter(a => a.status === "open" && (a.date === d.date || !a.date));
   const critAlerts = dayAlerts.filter(a => a.severity === "critical");
-  const short = d.stations.filter(s => s.short_hours).length;
+  const totalStations = d.stations.length;
+  const shortStations = d.stations.filter(s => s.short_hours > 0).length;
+  const overloadStations = d.stations.filter(s => s.overload_hours.length > 0).length;
 
   $("#ov-title").textContent = `Plan for ${dayLabel()}`;
   const pill = $("#ov-pill");
-  if (k.overload_hours) {
-    pill.textContent = `${k.overload_hours} overload-h risk`;
+  if (overloadStations > 0) {
+    pill.textContent = `Overload risk · ${overloadStations}/${totalStations} stations`;
     pill.className = "status-pill bad";
-  } else if (short) {
-    pill.textContent = `Plan covers all 5 stations`;
+  } else if (shortStations > 0) {
+    pill.textContent = `Shedding active · ${shortStations}/${totalStations} stations short`;
     pill.className = "status-pill warn";
   } else {
-    pill.textContent = `All stations healthy`;
+    pill.textContent = `Surplus supply · All ${totalStations} stations`;
     pill.className = "status-pill";
   }
-  $("#ov-lede").textContent = `${short} of 5 stations face supply shortfalls; switching off ${k.shed_hours} feeder-hours keeps all breakers closed. Click any card or station to inspect details.`;
 
-  // 4 clean, interactive KPI cards
+  // 4 clean, uncluttered interactive KPI cards (Alerts links directly to Alerts tab)
   const saving = k.cost_nothing ? Math.round((1 - k.plan_cost / k.cost_nothing) * 100) : 0;
   const kpiEl = $("#kpis");
   kpiEl.innerHTML = [
-    { id: "peak", label: "Peak network demand", val: fmt(k.peak_demand), unit: "MW", sub: `${fmt(k.energy_mwh, 0)} MWh daily energy`, hint: "View curve →", cls: "" },
-    { id: "shed", label: "Feeder-hours switched off", val: k.shed_hours, unit: "", sub: `${k.short_hours} station-h short of supply`, hint: "Schedule →", cls: k.short_hours ? "warn" : "good" },
-    { id: "cost", label: "Cost saved by plan", val: `${saving}%`, unit: "", sub: `${fmt(k.plan_cost, 0)} vs ${fmt(k.cost_nothing, 0)}`, hint: "Breakdown →", cls: "good" },
-    { id: "alerts", label: "Critical alerts & risk", val: critAlerts.length, unit: `critical`, sub: `${k.high_risk_feeders} high trip-risk feeders`, hint: S.ovAlertsOpen ? "Hide ▴" : "Inspect ▾",
-      cls: critAlerts.length ? "bad" : k.high_risk_feeders ? "warn" : "good", expanded: S.ovAlertsOpen },
-  ].map(item => `<button type="button" class="ov-kpi ${item.cls}" data-kpi="${item.id}"${item.expanded !== undefined ? ` aria-expanded="${item.expanded}"` : ""}>
+    { id: "peak", label: "Peak demand", val: fmt(k.peak_demand), unit: "MW", sub: `${fmt(k.energy_mwh, 0)} MWh daily total`, cls: "" },
+    { id: "shed", label: "Shedding plan", val: k.shed_hours, unit: "feeder-h", sub: `${k.short_hours} station-h short of supply`, cls: k.short_hours ? "warn" : "good" },
+    { id: "cost", label: "Cost saved", val: `${saving}%`, unit: "", sub: `${fmt(k.plan_cost, 0)} vs ${fmt(k.cost_nothing, 0)} no-shed`, cls: "good" },
+    { id: "alerts", label: "Critical alerts", val: critAlerts.length, unit: "open", sub: `${k.high_risk_feeders} high trip-risk feeders`,
+      cls: critAlerts.length ? "bad" : k.high_risk_feeders ? "warn" : "good" },
+  ].map(item => `<button type="button" class="ov-kpi ${item.cls}" data-kpi="${item.id}">
     <span class="ov-kpi-label">${item.label}</span>
     <span class="ov-kpi-val">${item.val}${item.unit ? `<small>${item.unit}</small>` : ""}</span>
-    <span class="ov-kpi-sub"><span>${item.sub}</span><span class="ov-kpi-hint">${item.hint}</span></span>
+    <span class="ov-kpi-sub">${item.sub}</span>
   </button>`).join("");
-
-  const renderAlertsDrawer = () => {
-    const dr = $("#ov-alerts-drawer");
-    dr.hidden = !S.ovAlertsOpen;
-    const btn = kpiEl.querySelector('[data-kpi="alerts"]');
-    if (btn) {
-      btn.setAttribute("aria-expanded", String(S.ovAlertsOpen));
-      btn.querySelector(".ov-kpi-hint").textContent = S.ovAlertsOpen ? "Hide ▴" : "Inspect ▾";
-    }
-    if (!S.ovAlertsOpen) return;
-    $("#ov-alerts-sub").textContent = `${critAlerts.length} critical and ${dayAlerts.length - critAlerts.length} other open alerts for ${dayLabel()}.`;
-    const top = [...critAlerts, ...dayAlerts.filter(a => a.severity !== "critical")].slice(0, 6);
-    $("#ov-alerts-body").innerHTML = top.length
-      ? top.map(a => `<div class="ov-alert-mini" data-sev="${a.severity}"><strong>${esc(a.title)}</strong><span>${esc(a.detail)}</span></div>`).join("")
-      : `<div class="muted">No open alerts for this day.</div>`;
-  };
-  renderAlertsDrawer();
-  $("#ov-alerts-close").onclick = () => { S.ovAlertsOpen = false; renderAlertsDrawer(); };
 
   $$(".ov-kpi", kpiEl).forEach(btn => btn.onclick = () => {
     const id = btn.dataset.kpi;
-    if (id === "alerts") { S.ovAlertsOpen = !S.ovAlertsOpen; renderAlertsDrawer(); return; }
+    if (id === "alerts") { location.hash = "alerts"; return; }
     const targetTab = { peak: "network", shed: "shed", cost: "cost" }[id];
     if (targetTab) {
       renderOvChart(d, targetTab);
@@ -373,10 +322,10 @@ async function renderOverview() {
     const badgeWord = { overload: "Risk", short: "Covered", ok: "OK" }[state];
     const badgeCls = { overload: "fail", short: "warn", ok: "pass" }[state];
     const active = S.ovStation === s.station;
-    return `<button type="button" class="st-card" data-st="${s.station}" aria-expanded="${active}" aria-label="${s.station}: ${badgeWord}. Inspect details">
+    return `<button type="button" class="st-card" data-st="${s.station}" aria-expanded="${active}" aria-label="${s.station}: ${badgeWord}. Toggle summary">
       <div class="st-card-top"><h3>${s.station}</h3><span class="tag ${badgeCls}">${badgeWord}</span></div>
       <div class="st-gauge" id="ec-g-${s.station}"></div>
-      <div class="st-card-foot"><span><b>${fmt(after)}</b> / ${fmt(sup)} MW</span><span class="st-caret">${active ? "Hide ▴" : "Inspect ▾"}</span></div>
+      <div class="st-card-foot"><span><b>${fmt(after)}</b> / ${fmt(sup)} MW</span><span class="st-caret">${active ? "Hide ▴" : "Summary ▾"}</span></div>
     </button>`;
   }).join("");
 
