@@ -1081,17 +1081,78 @@ async function ask(q) {
 
 /* ------------------------------------------------------------------ reports */
 async function renderReports() {
-  const inlineUrl = `/api/report/day/${S.day}.pdf`;
-  $("#dl-pdf").href = `${inlineUrl}?download=1`;
+  const pdfUrl = `/api/report/day/${S.day}.pdf?download=1`;
+  $("#dl-pdf").href = pdfUrl;
   $("#dl-pdf-day").textContent = dayLabel();
-  $("#pdf-preview-sub").textContent = `Showing report for ${dayLabel()}`;
-  $("#pdf-open-tab").href = inlineUrl;
-  const frame = $("#pdf-frame");
-  if (window.matchMedia("(min-width: 901px)").matches && frame.dataset.day != S.day) {
-    frame.src = inlineUrl;
-    frame.dataset.day = S.day;
-  }
-  const reps = await api("/api/reports");
+  $("#pdf-preview-sub").textContent = `Live document preview for ${dayLabel()}`;
+  $("#pdf-open-tab").href = pdfUrl;
+
+  const [d, reps] = await Promise.all([getDay(), api("/api/reports")]);
+  const k = d.kpi;
+  const short = d.stations.filter(s => s.short_hours > 0);
+  const obs = [
+    `Peak network demand is forecast at <b>${fmt(k.peak_demand)} MW</b> (${fmt(k.energy_mwh, 0)} MWh total for the day).`,
+    short.length
+      ? `${short.length} of ${d.stations.length} stations have supply shortfalls (${short.map(s => `${s.station}: ${s.short_hours}h`).join(", ")}).`
+      : `All ${d.stations.length} stations have sufficient supply across all 24 hours.`,
+    `The switching plan turns off <b>${k.shed_hours} feeder-hours</b> at an expected cost of <b>${fmt(k.plan_cost, 0)}</b> vs ${fmt(k.cost_nothing, 0)} if nothing is shed.`,
+    k.overload_hours
+      ? `${k.overload_hours} station-hours still face overload risk — request additional supply.`
+      : `No station breaker overloads are expected under this plan.`,
+    `${k.high_risk_feeders} feeders have elevated trip risk in at least one 6-hour block.`,
+  ];
+
+  const stRows = d.stations.map(s => {
+    const offH = s.plan.flat().reduce((a, b) => a + b, 0);
+    const minSup = Math.min(...s.supply);
+    return `<tr>
+      <td><b>${esc(s.station)}</b></td>
+      <td class="num">${fmt(s.peak_forecast)} MW</td>
+      <td class="num">${fmt(minSup)} MW</td>
+      <td class="num">${s.short_hours}h</td>
+      <td class="num">${offH}h</td>
+      <td class="num">${fmt(s.cost, 0)}</td>
+    </tr>`;
+  }).join("");
+
+  const schedRows = [];
+  d.stations.forEach(s => {
+    s.feeders.forEach((f, i) => {
+      const hrs = s.plan[i].reduce((a, b) => a + b, 0);
+      if (!hrs) return;
+      const wins = []; let h = 0;
+      while (h < 24) {
+        if (s.plan[i][h]) { const a = h; while (h < 24 && s.plan[i][h]) h++; wins.push(`${String(a).padStart(2, "0")}:00–${String(h).padStart(2, "0")}:00`); }
+        else h++;
+      }
+      schedRows.push(`<tr><td><b>${esc(f)}</b></td><td>${esc(s.station)}</td><td>${wins.join(", ")}</td><td class="num">${hrs}h</td></tr>`);
+    });
+  });
+
+  $("#pdf-preview-body").innerHTML = `
+    <div class="rs-head">
+      <h3>Daily Operations Report — ${esc(dayLabel())}</h3>
+      <p>FEEDER-24 Lahore distribution control room · Live preview (click Download PDF to save the full PDF file)</p>
+    </div>
+    <div class="rs-sec">
+      <h4>Key observations</h4>
+      <ul class="rs-obs">${obs.map(o => `<li>${o}</li>`).join("")}</ul>
+    </div>
+    <div class="rs-sec">
+      <h4>Station summary</h4>
+      <table class="rs-tbl">
+        <thead><tr><th>Station</th><th class="num">Peak demand</th><th class="num">Min supply</th><th class="num">Short</th><th class="num">Shed</th><th class="num">Cost</th></tr></thead>
+        <tbody>${stRows}</tbody>
+      </table>
+    </div>
+    <div class="rs-sec">
+      <h4>Switching schedule (${schedRows.length} feeders affected)</h4>
+      <table class="rs-tbl">
+        <thead><tr><th>Feeder</th><th>Station</th><th>Switch-off windows</th><th class="num">Hours</th></tr></thead>
+        <tbody>${schedRows.length ? schedRows.join("") : `<tr><td colspan="4">No shedding required for this day.</td></tr>`}</tbody>
+      </table>
+    </div>`;
+
   $("#rep-table").innerHTML = `<thead><tr><th>File</th><th>Type</th><th class="num">Size</th><th>Created</th></tr></thead><tbody>`
     + (reps.length ? reps.map(r => `<tr><td><a href="/reports/${encodeURIComponent(r.name)}">${esc(r.name)}</a></td><td>${r.kind.toUpperCase()}</td><td class="num">${r.size_kb} KB</td><td>${r.created}</td></tr>`).join("")
        : `<tr><td colspan="4">Reports appear here after the first automatic run.</td></tr>`) + "</tbody>";
