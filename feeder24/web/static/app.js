@@ -5,7 +5,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const S = { status: null, lastRun: null, day: null, page: "overview", station: null, dayData: {}, alerts: null, health: null,
             sev: "all", wiTimer: null, chatInit: false,
-            ovStation: null, ovStView: "cards", ovTab: "network", ovAlertsOpen: false, ec: {} };
+            ovStation: null, ovStView: "cards", ovTab: "network", ovAlertsOpen: false, stShowAll: false, ec: {} };
 const BLOCKS = ["00–06", "06–12", "12–18", "18–24"];
 const HOURS = [...Array(24).keys()];
 const fmt = (v, d = 1) => v == null ? "–" : Number(v).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -378,11 +378,80 @@ async function renderOverview() {
 }
 
 /* ------------------------------------------------------------------ station */
+function loadColor(pct, overloaded, c) {
+  if (overloaded || pct >= 95) return { fg: c.red, bg: css("--red-soft") };
+  if (pct >= 90) return { fg: c.amber, bg: css("--amber-soft") };
+  if (pct >= 75) return { fg: c.blue, bg: c.blueSoft };
+  return { fg: c.green, bg: css("--green-soft") };
+}
+
+function substationSvg(col, c) {
+  return `<svg class="st-pick-illus" viewBox="0 0 120 56" aria-hidden="true">
+    <!-- 132 kV incoming line & tower cap -->
+    <line x1="12" y1="6" x2="108" y2="6" stroke="${c.line}" stroke-width="2.5" stroke-linecap="round"/>
+    <line x1="60" y1="6" x2="60" y2="15" stroke="${col.fg}" stroke-width="2.2"/>
+    <!-- Substation building / transformer bay -->
+    <rect x="28" y="15" width="64" height="24" rx="5" fill="${col.bg}" stroke="${col.fg}" stroke-width="1.6"/>
+    <!-- Transformer dual-coil symbol -->
+    <circle cx="53" cy="27" r="6.5" fill="none" stroke="${col.fg}" stroke-width="1.8"/>
+    <circle cx="67" cy="27" r="6.5" fill="none" stroke="${col.fg}" stroke-width="1.8"/>
+    <!-- Status indicator LED -->
+    <circle cx="84" cy="21" r="2.5" fill="${col.fg}"/>
+    <!-- Outgoing 11 kV feeder lines -->
+    <line x1="40" y1="39" x2="40" y2="51" stroke="${c.muted}" stroke-width="1.8" stroke-linecap="round"/>
+    <line x1="60" y1="39" x2="60" y2="51" stroke="${c.muted}" stroke-width="1.8" stroke-linecap="round"/>
+    <line x1="80" y1="39" x2="80" y2="51" stroke="${c.muted}" stroke-width="1.8" stroke-linecap="round"/>
+    <circle cx="40" cy="51" r="2.2" fill="${col.fg}"/>
+    <circle cx="60" cy="51" r="2.2" fill="${col.fg}"/>
+    <circle cx="80" cy="51" r="2.2" fill="${col.fg}"/>
+  </svg>`;
+}
+
 async function renderStation() {
   const d = await getDay(); const c = C();
+  const MAX_VISIBLE = 4;
+  const hasExtra = d.stations.length > MAX_VISIBLE;
+  const activeIdx = Math.max(0, d.stations.findIndex(x => x.station === S.station));
+  if (activeIdx >= MAX_VISIBLE) S.stShowAll = true;
+
+  const visibleStations = (!hasExtra || S.stShowAll) ? d.stations : d.stations.slice(0, MAX_VISIBLE);
+  const extraCount = d.stations.length - MAX_VISIBLE;
+
+  const moreBtn = $("#st-more-btn");
+  if (hasExtra) {
+    moreBtn.hidden = false;
+    moreBtn.textContent = S.stShowAll ? `Show fewer stations ▴` : `Show all ${d.stations.length} stations (+${extraCount}) ▾`;
+    moreBtn.onclick = () => { S.stShowAll = !S.stShowAll; renderStation(); };
+  } else {
+    moreBtn.hidden = true;
+  }
+
   const tabs = $("#st-tabs");
-  tabs.innerHTML = d.stations.map(s => `<button role="tab" aria-selected="${s.station === S.station}" data-st="${s.station}">${s.station}</button>`).join("");
-  $$("button", tabs).forEach(b => b.onclick = () => { S.station = b.dataset.st; renderStation(); });
+  tabs.innerHTML = visibleStations.map(st => {
+    const dem = HOURS.map(h => st.forecast.reduce((a, f) => a + f[h], 0));
+    const pk = dem.indexOf(Math.max(...dem));
+    const sup = st.supply[pk] || 1;
+    const after = st.drawn.reduce((a, f) => a + f[pk], 0);
+    const pct = Math.round((after / sup) * 100);
+    const col = loadColor(pct, st.overload_hours.length > 0, c);
+    return `<button type="button" class="st-pick-card" role="tab" aria-selected="${st.station === S.station}" data-st="${st.station}">
+      <div class="st-pick-top">
+        <strong>${st.station}</strong>
+        <span class="st-pick-pct" style="color:${col.fg};background:${col.bg}">${pct}%</span>
+      </div>
+      ${substationSvg(col, c)}
+      <div class="st-pick-bar"><i style="width:${Math.min(100, pct)}%;background:${col.fg}"></i></div>
+      <div class="st-pick-meta"><span>${fmt(after)} / ${fmt(sup)} MW</span><span>${st.feeders.length} feeders</span></div>
+    </button>`;
+  }).join("") + (hasExtra && !S.stShowAll ? `<button type="button" class="st-pick-more" id="st-more-card">
+    <span>+${extraCount} more station${extraCount > 1 ? "s" : ""}</span>
+    <span class="muted">Click to expand</span>
+  </button>` : "");
+
+  $$("button[data-st]", tabs).forEach(b => b.onclick = () => { S.station = b.dataset.st; renderStation(); });
+  const moreCard = $("#st-more-card");
+  if (moreCard) moreCard.onclick = () => { S.stShowAll = true; renderStation(); };
+
   const s = d.stations.find(x => x.station === S.station) || d.stations[0];
   const labels = s.feeders.map((f, i) => s.critical[i] ? `${f} ★` : f);
   const off = s.plan.flat().reduce((a, b) => a + b, 0);

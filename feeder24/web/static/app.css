@@ -170,6 +170,26 @@ main { margin-left: var(--rail); padding: calc(var(--top) + 24px) 28px 48px; max
 .ov-chart-stage { margin-top: 6px; }
 .ov-an-tabs button { font-size: .86rem; padding: 6px 12px; }
 
+/* ---------- station visual selector ---------- */
+.st-head-actions { display: flex; align-items: center; gap: 8px; }
+.st-picker { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
+.st-pick-card { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; text-align: left;
+  background: var(--panel); border: 1.5px solid var(--line); border-radius: var(--r-md); color: inherit; font: inherit; cursor: pointer;
+  transition: border-color .15s, box-shadow .15s, transform .15s, background .15s; }
+.st-pick-card:hover { border-color: var(--blue); transform: translateY(-2px); box-shadow: 0 6px 14px rgba(17, 24, 39, .07); }
+.st-pick-card[aria-selected="true"] { border-color: var(--blue); background: var(--blue-soft); box-shadow: 0 0 0 3px var(--blue-soft); }
+.st-pick-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.st-pick-top strong { font-family: var(--display); font-size: 1.1rem; letter-spacing: .01em; }
+.st-pick-pct { font-family: var(--display); font-variant-numeric: tabular-nums; font-size: .82rem; font-weight: 700; padding: 2px 7px; border-radius: 999px; }
+.st-pick-illus { width: 100%; height: 54px; display: block; }
+.st-pick-bar { width: 100%; height: 5px; border-radius: 999px; background: var(--panel-2); overflow: hidden; }
+.st-pick-bar i { display: block; height: 100%; border-radius: 999px; transition: width .25s ease; }
+.st-pick-meta { display: flex; justify-content: space-between; font-size: .76rem; color: var(--muted); font-family: var(--display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.st-pick-more { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 12px;
+  background: var(--bg); border: 1.5px dashed var(--line); border-radius: var(--r-md); color: var(--blue); font: 600 .88rem var(--body); cursor: pointer;
+  transition: border-color .15s, background .15s; }
+.st-pick-more:hover { border-color: var(--blue); background: var(--blue-soft); }
+
 /* ---------- KPI band ---------- */
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin: 0 0 18px; background: var(--panel);
   border: 1px solid var(--line); border-radius: var(--r-md); }
@@ -280,6 +300,7 @@ input[type=range] { width: 100%; accent-color: var(--blue); min-height: 28px; }
   .area { border-bottom: 1px solid var(--line); }
   .ov-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .station-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .st-picker { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .st-drawer-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 900px) {
@@ -297,6 +318,7 @@ input[type=range] { width: 100%; accent-color: var(--blue); min-height: 28px; }
   h1 { font-size: 1.5rem; }
   .ov-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .station-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .st-picker { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .st-card::before { display: none; }
   .st-drawer-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .whatif { grid-template-columns: minmax(0, 1fr); } .controls { position: static; }

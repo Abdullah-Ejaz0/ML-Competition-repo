@@ -129,9 +129,15 @@
   <!-- STATIONS -->
   <section class="page" id="page-stations" hidden>
     <div class="page-head">
-      <h1>Station detail</h1>
-      <div class="seg" id="st-tabs" role="tablist" aria-label="Grid station"></div>
+      <div>
+        <h1>Station detail</h1>
+        <p class="muted">Select a grid station below to inspect its feeder load, switching plan, and trip risk.</p>
+      </div>
+      <div class="st-head-actions">
+        <button type="button" class="btn small ghost" id="st-more-btn" hidden></button>
+      </div>
     </div>
+    <div class="st-picker" id="st-tabs" role="tablist" aria-label="Grid stations"></div>
     <dl class="kpis" id="st-kpis"></dl>
     <div class="grid g-2">
       <figure class="panel span-2"><figcaption><h2 id="st-load-title">Load by feeder vs supply</h2><p>Bars are what each feeder draws under the plan, including the pick-up surge after a switch-off.</p></figcaption><div class="chart" id="ch-st-load"></div></figure>
