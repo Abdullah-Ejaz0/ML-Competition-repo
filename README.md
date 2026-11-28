@@ -9,7 +9,7 @@ Problem statement: `machine-learning.pdf`. Method, validation and results: [MODE
 
 ## Run it
 ```powershell
-python run.py train                                        # trains everything (about 9 min, 24 cores)
+python run.py train                                        # trains everything (about 14 min, 24 cores)
 python run.py predict --test_dir data/test --output outputs  # writes submission_a/b/c.csv (about 20 s)
 python run.py web                                          # control-room website on http://localhost:8080
 python run.py app                                          # simpler Streamlit app on http://localhost:8503

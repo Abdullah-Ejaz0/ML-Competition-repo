@@ -2739,3 +2739,19 @@ input[type=range] {
 .pdf-page-card canvas { display: block; width: 100%; height: auto; }
 .pdf-page-num { padding: 4px 10px; font: 600 .74rem var(--display); color: var(--muted); background: var(--panel-2);
   border-top: 1px solid var(--line); text-align: right; }
+
+/* ---------- assistant: progressive "working on it" bubble ---------- */
+.msg.pending { min-width: min(340px, 92%); }
+.think-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: .9rem; color: var(--muted); }
+.think-steps li { display: flex; align-items: center; gap: 10px; opacity: .45; transition: opacity .2s; }
+.think-steps li.active, .think-steps li.done { opacity: 1; }
+.think-steps li.active { color: var(--ink); font-weight: 600; }
+.think-ico { width: 14px; height: 14px; flex: none; border-radius: 50%; border: 2px solid var(--line); box-sizing: border-box; }
+.think-steps li.active .think-ico { border-color: var(--blue); border-right-color: transparent; animation: think-spin .8s linear infinite; }
+.think-steps li.done .think-ico { border-color: var(--green); background: var(--green);
+  -webkit-mask: radial-gradient(circle, #000 55%, transparent 56%); mask: radial-gradient(circle, #000 55%, transparent 56%); }
+.think-bar { margin-top: 10px; height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.think-bar i { display: block; height: 100%; width: 0; background: var(--blue); border-radius: 2px; transition: width .12s linear; }
+@keyframes think-spin { to { transform: rotate(360deg); } }
+#chat-input:disabled { opacity: .6; }
+@media (prefers-reduced-motion: reduce) { .think-steps li.active .think-ico { animation: none; } }

@@ -5,7 +5,7 @@ risk, switching plan, supply shortage, demand forecast, alerts, health or what-i
 live results and Gemini writes the explanation from what they return. It is told never to supply numbers of its own.
 
 Setup: put GEMINI_API_KEY=... in a .env file at the repo root (see .env.example). Optional settings:
-  GEMINI_MODEL        comma-separated models to try in order (default gemini-3.8-flash,gemini-2.5-flash)
+  GEMINI_MODEL        comma-separated models to try in order (default gemini-2.5-flash,gemini-3.8-flash)
   GEMINI_TIMEOUT      seconds to wait per request (default 20)
   FEEDER_ASSISTANT    "offline" forces the offline assistant
 With no key, no internet or any error, the offline assistant in assistant.py answers instead, so the chat never
@@ -25,7 +25,7 @@ from . import assistant as A
 log = logging.getLogger("feeder24.assistant")
 ROOT = Path(__file__).resolve().parents[2]
 API = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-DEFAULT_MODELS = "gemini-3.8-flash,gemini-2.5-flash"
+DEFAULT_MODELS = "gemini-2.5-flash,gemini-3.8-flash"   # 2.5 first: 3.8 is often overloaded (503 / timeouts)
 MAX_ROUNDS = 5          # tool-call rounds per question
 MAX_HISTORY = 8         # earlier chat turns sent for follow-up questions
 
@@ -182,6 +182,9 @@ def _post(model, body):
     try:
         r = requests.post(API.format(model=model), json=body, timeout=(4, float(os.environ.get("GEMINI_TIMEOUT", 20))),
                           headers={"x-goog-api-key": _key(), "Content-Type": "application/json"})
+    except requests.ReadTimeout:
+        # the server was reached but this model is slow (overloaded): try the next model, not offline straight away
+        raise Unavailable(f"{model}: no reply in time (overloaded)") from None
     except requests.RequestException as e:
         raise Unavailable(f"cannot reach Gemini ({type(e).__name__})", network=True) from None
     if r.status_code != 200:

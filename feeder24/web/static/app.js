@@ -25,6 +25,8 @@ function setTheme(t) {
   document.documentElement.dataset.theme = t;
   try { localStorage.setItem("feeder24-theme", t); } catch (e) {}
   $("#theme").setAttribute("aria-label", t === "dark" ? "Switch to light theme" : "Switch to dark theme");
+  // a theme switch only recolours: the what-if page redraws its last result instead of re-running the optimiser
+  if (S.page === "whatif" && S.wiLast) { drawWI(S.wiLast); return; }
   render();
 }
 $("#theme").addEventListener("click", () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
@@ -922,8 +924,13 @@ async function renderWhatIf() {
   if (q.has("supply")) $("#wi-supply").value = q.get("supply");
   if (q.has("demand")) $("#wi-demand").value = q.get("demand");
   fillFailed(q.get("failed"));
-  showSliders(); runWI();
+  showSliders();
+  // coming back to the page with the same inputs: show the cached result instead of re-optimising
+  const key = wiInputsKey();
+  if (S.wiLast && S.wiKey === key && S.wiRun === S.lastRun) { setWILoading(false); drawWI(S.wiLast); return; }
+  runWI();
 }
+const wiInputsKey = () => [S.day, $("#wi-station").value, $("#wi-supply").value, $("#wi-demand").value, $("#wi-failed").value].join("|");
 function fillFailed(sel) {
   const d = S.dayData[S.day]; const s = d.stations.find(x => x.station === $("#wi-station").value);
   $("#wi-failed").innerHTML = `<option value="">None</option>` + s.feeders.map((f, i) => `<option value="${f}">${f}${s.critical[i] ? " (critical)" : ""}</option>`).join("");
@@ -958,6 +965,10 @@ async function runWI() {
   }
   if (seq !== S.wiSeq) return;
   setWILoading(false);
+  S.wiLast = r; S.wiKey = wiInputsKey(); S.wiRun = S.lastRun;
+  drawWI(r);
+}
+function drawWI(r) {
   const b = r.base, s = r.scenario, c = C();
   const dc = s.cost - b.cost;
   kpiBand($("#wi-kpis"), [
@@ -1059,11 +1070,47 @@ function renderAssistant() {
   $("#chat-input").focus({ preventScroll: true });
 }
 function addMsg(who, html) { const li = document.createElement("li"); li.className = `msg ${who}`; li.innerHTML = html; $("#chat-log").append(li); li.scrollIntoView({ block: "end", behavior: "smooth" }); }
+/* progressive "working on it" bubble: stages tick off while the answer is prepared */
+function thinkingMsg(q) {
+  const whatIf = /what if|what happens|simulate|scenario|fail|drop|decreas|increas|cut/i.test(q);
+  const steps = ["Reading your question", `Looking up live results for ${dayLabel() || "the selected day"}`,
+    whatIf ? "Re-optimising the switching plan" : "Checking forecast, trip risk and plan", "Writing the answer"];
+  const li = document.createElement("li");
+  li.className = "msg bot pending";
+  li.setAttribute("aria-busy", "true");
+  li.innerHTML = `<ol class="think-steps">${steps.map((s, i) => `<li class="${i ? "" : "active"}"><span class="think-ico" aria-hidden="true"></span>${esc(s)}</li>`).join("")}</ol>
+    <div class="think-bar" aria-hidden="true"><i></i></div>`;
+  $("#chat-log").append(li);
+  li.scrollIntoView({ block: "end", behavior: "smooth" });
+  const items = $$(".think-steps li", li), bar = $(".think-bar i", li), t0 = performance.now();
+  const at = [0, 700, 1900, 3600];               // ms at which each stage starts
+  const tick = () => {
+    const t = performance.now() - t0;
+    items.forEach((el, i) => {
+      const next = at[i + 1] ?? Infinity;
+      el.className = t >= next ? "done" : t >= at[i] ? "active" : "";
+    });
+    bar.style.width = `${(92 * (1 - Math.exp(-t / 3500))).toFixed(1)}%`;
+  };
+  tick();
+  const timer = setInterval(tick, 120);
+  return { done() { clearInterval(timer); bar.style.width = "100%"; li.remove(); } };
+}
+function setChatBusy(on) {
+  $("#chat-input").disabled = on;
+  $$("#chat-form button, #chips button").forEach(b => b.disabled = on);
+  if (!on) $("#chat-input").focus({ preventScroll: true });
+}
 async function ask(q) {
+  if (S.chatBusy) return;
+  S.chatBusy = true; setChatBusy(true);
   addMsg("user", esc(q));
   S.chat = S.chat || [];
+  const thinking = thinkingMsg(q);
   try {
-    const r = await post("/api/ask", { question: q, window: S.day, history: S.chat.slice(-8) });
+    const r = await post("/api/ask", { question: q, window: S.day, history: S.chat.slice(-8) }).finally(() => {
+      thinking.done(); S.chatBusy = false; setChatBusy(false);
+    });
     S.chat.push({ role: "user", text: q }, { role: "assistant", text: r.text });
     const src = r.source === "gemini" ? `<span class="src" title="${esc(r.model ?? "")}">Gemini</span>`
       : `<span class="src off" title="${esc(r.fallback_reason ?? "No Gemini key set")}">offline</span>`;
