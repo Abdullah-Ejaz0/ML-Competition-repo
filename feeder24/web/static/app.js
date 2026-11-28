@@ -334,9 +334,8 @@ async function renderOverview() {
     const pk = dem.indexOf(Math.max(...dem));
     const sup = s.supply[pk] || 1;
     const after = s.drawn.reduce((a, f) => a + f[pk], 0);
-    const pct = Math.min(120, Math.round((after / sup) * 100));
-    const state = s.overload_hours.length ? "overload" : s.short_hours ? "short" : "ok";
-    const gaugeColor = state === "overload" ? c.red : state === "short" ? c.blue : c.green;
+    const pct = Math.round((after / sup) * 100);
+    const gaugeColor = (s.overload_hours.length || pct >= 95) ? c.red : pct >= 90 ? c.amber : pct >= 75 ? c.blue : c.green;
     ecMount(`gauge-${s.station}`, document.getElementById(`ec-g-${s.station}`), {
       animationDuration: 350,
       series: [{
@@ -348,7 +347,7 @@ async function renderOverview() {
         pointer: { show: false }, axisTick: { show: false }, splitLine: { show: false }, axisLabel: { show: false },
         title: { show: true, offsetCenter: [0, "24%"], fontSize: 10, color: c.muted },
         detail: { valueAnimation: true, offsetCenter: [0, "-8%"], fontSize: 20, fontWeight: 700,
-          fontFamily: "Bahnschrift, 'Segoe UI', sans-serif", color: c.ink, formatter: "{value}%" },
+          fontFamily: "Bahnschrift, 'Segoe UI', sans-serif", color: c.ink, formatter: () => `${pct}%` },
         data: [{ value: Math.min(100, pct), name: "Peak load" }],
       }],
     });
