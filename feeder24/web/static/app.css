@@ -69,9 +69,9 @@ select { padding-right: 28px; }
   line-height: 20px; text-align: center; }
 
 main { margin-left: var(--rail); padding: calc(var(--top) + 24px) 28px 48px; max-width: 1560px; outline: none; }
-.page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; margin-bottom: 18px; }
-.lede { color: var(--muted); max-width: 70ch; }
-.page-head .lede { flex-basis: 100%; }
+.page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 6px 24px; margin-bottom: 18px; }
+.lede { color: var(--muted); font-size: .92rem; max-width: 72ch; }
+.page-head > .lede { width: 100%; flex: 1 0 100%; max-width: none; }
 
 /* ---------- loading ---------- */
 .loading { display: grid; place-items: center; gap: 18px; padding: 18vh 0; color: var(--muted); text-align: center; }
