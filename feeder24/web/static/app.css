@@ -357,7 +357,26 @@ main { margin-left: var(--rail); padding: calc(var(--top) + 24px) 28px 48px; max
 .controls output { float: right; font-size: 1.05rem; color: var(--blue); }
 input[type=range] { width: 100%; accent-color: var(--blue); min-height: 28px; }
 .wi-results { display: grid; gap: 16px; min-width: 0; }
+.wi-content { display: grid; gap: 16px; min-width: 0; }
 .wi-results .kpis { margin: 0; }
+.wi-skel { display: grid; gap: 16px; min-width: 0; }
+.wi-skel-status { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border-radius: 999px; width: fit-content;
+  background: var(--blue-soft); color: var(--blue); font: 600 .84rem var(--body); }
+.wi-skel-status .pulse { background: var(--blue); animation: blink 1s infinite; }
+.wi-skel-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.skel-card { padding: 14px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); display: grid; gap: 10px; }
+.skel-panel { display: grid; gap: 12px; padding: 18px; }
+.skel-line, .skel-chart { position: relative; overflow: hidden; border-radius: var(--r-sm); background: var(--panel-2); }
+.skel-line { height: 11px; display: block; }
+.skel-line.md { height: 16px; }
+.skel-line.lg { height: 24px; }
+.skel-chart { height: 260px; border-radius: var(--r-md); }
+.skel-chart.sm { height: 210px; }
+.w-30 { width: 30%; } .w-35 { width: 35%; } .w-40 { width: 40%; } .w-45 { width: 45%; } .w-50 { width: 50%; } .w-60 { width: 60%; } .w-70 { width: 70%; }
+.skel-line::after, .skel-chart::after { content: ""; position: absolute; inset: 0;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--panel) 65%, transparent), transparent);
+  transform: translateX(-100%); animation: shimmer 1.25s infinite; }
+@keyframes shimmer { 100% { transform: translateX(100%); } }
 
 /* ---------- assistant ---------- */
 .chat { display: flex; flex-direction: column; height: calc(100vh - var(--top) - 190px); min-height: 420px; padding: 0; }

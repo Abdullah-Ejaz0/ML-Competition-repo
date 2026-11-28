@@ -215,9 +215,29 @@
         <button type="button" class="btn ghost" id="wi-reset">Reset to today's plan</button>
       </form>
       <div class="wi-results">
-        <dl class="kpis compact" id="wi-kpis"></dl>
-        <figure class="panel"><figcaption><h2>Supply and load: current plan vs scenario</h2></figcaption><div class="chart" id="ch-wi-load"></div></figure>
-        <figure class="panel"><figcaption><h2>How the switching plan changes</h2><p>Blue: off in both. Amber: newly switched off. Grey: no longer needed.</p></figcaption><div class="chart" id="ch-wi-plan"></div></figure>
+        <div class="wi-skel" id="wi-skeleton" hidden aria-live="polite" aria-busy="true">
+          <div class="wi-skel-status"><span class="pulse"></span><span id="wi-skel-text">Re-optimising switching plan…</span></div>
+          <div class="wi-skel-kpis">
+            <div class="skel-card"><span class="skel-line w-60"></span><span class="skel-line lg w-45"></span></div>
+            <div class="skel-card"><span class="skel-line w-60"></span><span class="skel-line lg w-40"></span></div>
+            <div class="skel-card"><span class="skel-line w-60"></span><span class="skel-line lg w-30"></span></div>
+            <div class="skel-card"><span class="skel-line w-60"></span><span class="skel-line lg w-50"></span></div>
+          </div>
+          <div class="panel skel-panel">
+            <span class="skel-line md w-40"></span>
+            <span class="skel-line w-70"></span>
+            <div class="skel-chart"></div>
+          </div>
+          <div class="panel skel-panel">
+            <span class="skel-line md w-35"></span>
+            <div class="skel-chart sm"></div>
+          </div>
+        </div>
+        <div class="wi-content" id="wi-content">
+          <dl class="kpis compact" id="wi-kpis"></dl>
+          <figure class="panel"><figcaption><h2>Supply and load: current plan vs scenario</h2></figcaption><div class="chart" id="ch-wi-load"></div></figure>
+          <figure class="panel"><figcaption><h2>How the switching plan changes</h2><p>Blue: off in both. Amber: newly switched off. Grey: no longer needed.</p></figcaption><div class="chart" id="ch-wi-plan"></div></figure>
+        </div>
       </div>
     </div>
   </section>

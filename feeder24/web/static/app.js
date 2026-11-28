@@ -896,10 +896,31 @@ function showSliders() {
   const v = x => (x > 0 ? "+" : "") + x + "%";
   $("#wi-supply-v").textContent = v(+$("#wi-supply").value); $("#wi-demand-v").textContent = v(+$("#wi-demand").value);
 }
-function scheduleWI() { clearTimeout(S.wiTimer); S.wiTimer = setTimeout(runWI, 350); }
+function setWILoading(on, station) {
+  const sk = $("#wi-skeleton"), ct = $("#wi-content");
+  if (!sk || !ct) return;
+  if (on && station) $("#wi-skel-text").textContent = `Re-optimising switching plan for ${station}…`;
+  sk.hidden = !on;
+  ct.hidden = on;
+}
+function scheduleWI() {
+  clearTimeout(S.wiTimer);
+  setWILoading(true, $("#wi-station").value);
+  S.wiTimer = setTimeout(runWI, 350);
+}
 async function runWI() {
   const st = $("#wi-station").value; S.station = st;
-  const r = await post("/api/whatif", { window: S.day, station: st, supply_pct: +$("#wi-supply").value, demand_pct: +$("#wi-demand").value, failed: $("#wi-failed").value || null });
+  const seq = (S.wiSeq = (S.wiSeq || 0) + 1);
+  setWILoading(true, st);
+  let r;
+  try {
+    r = await post("/api/whatif", { window: S.day, station: st, supply_pct: +$("#wi-supply").value, demand_pct: +$("#wi-demand").value, failed: $("#wi-failed").value || null });
+  } catch (e) {
+    if (seq === S.wiSeq) { setWILoading(false); toast(`What-if failed: ${e.message}`); }
+    return;
+  }
+  if (seq !== S.wiSeq) return;
+  setWILoading(false);
   const b = r.base, s = r.scenario, c = C();
   const dc = s.cost - b.cost;
   kpiBand($("#wi-kpis"), [
