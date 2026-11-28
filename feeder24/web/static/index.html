@@ -166,10 +166,13 @@
         <div class="sw-plan" id="ch-st-plan"></div>
       </figure>
       <figure class="panel"><figcaption><h2>Headroom</h2><p>Spare supply after the plan (MW). Below zero the station breaker opens.</p></figcaption><div class="chart" id="ch-st-head"></div></figure>
-      <figure class="panel"><figcaption><h2>Trip risk</h2><p>Per feeder and block; ⚑ marks blocks above the trip cut-off.</p></figcaption><div class="chart" id="ch-st-trip"></div></figure>
+      <figure class="panel"><figcaption><h2>Trip risk</h2><p>Per feeder and 6-hour block. ⚑ marks blocks above the trip cut-off; ★ marks critical feeders.</p></figcaption><div class="chart" id="ch-st-trip"></div></figure>
     </div>
     <div class="panel table-wrap">
-      <h2>Feeder schedule</h2>
+      <div class="st-load-head">
+        <h2>Feeder schedule</h2>
+        <span class="muted">★ = critical feeder (never shed)</span>
+      </div>
       <table class="tbl" id="st-table"></table>
     </div>
   </section>

@@ -521,7 +521,8 @@ async function renderStation() {
       ["Med-high", TIER_SHADES.medHigh[0]],
       ["Medium", TIER_SHADES.medium[0]],
       ["Low", TIER_SHADES.low[0]],
-    ].map(([name, col]) => `<span class="usage-key"><i class="usage-dot" style="background:${col}"></i>${name}</span>`).join("");
+    ].map(([name, col]) => `<span class="usage-key"><i class="usage-dot" style="background:${col}"></i>${name}</span>`).join("")
+    + `<span class="usage-key">★ Critical</span>`;
 
   if (!S.stHidden[s.station]) S.stHidden[s.station] = {};
   const hiddenMap = S.stHidden[s.station];
