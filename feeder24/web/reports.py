@@ -29,42 +29,94 @@ def _ascii(s) -> str:
 # --------------------------------------------------------------------------------------------- charts
 def _station_chart(eng, wid) -> bytes:
     st = eng.stations()
-    fig, axes = plt.subplots(1, len(st), figsize=(11, 2.4), sharey=False)
-    for ax, s in zip(np.atleast_1d(axes), st):
-        v = eng.station_view(wid, s)
-        h = np.arange(24)
-        ax.fill_between(h, np.sum(v["drawn"], axis=0), step="mid", color=BLUE, alpha=0.25, lw=0, label="Load after plan")
-        ax.step(h, np.sum(v["forecast"], axis=0), where="mid", color=INK, lw=1.2, ls=":", label="Forecast demand")
-        ax.step(h, v["supply"], where="mid", color=RED, lw=1.6, label="Available supply")
-        ax.set_title(s, fontsize=9, loc="left", color=INK)
-        ax.set_xticks([0, 6, 12, 18, 23])
-        ax.tick_params(labelsize=7, colors="#56616D")
-        for sp in ax.spines.values():
-            sp.set_color(GRID)
-        ax.grid(axis="y", color=GRID, lw=0.5)
-    np.atleast_1d(axes)[0].legend(fontsize=6, frameon=False, loc="upper left")
-    fig.tight_layout()
+    views = [eng.station_view(wid, s) for s in st]
+    h = np.arange(24)
+    tot_drawn = sum(np.sum(v["drawn"], axis=0) for v in views)
+    tot_fc = sum(np.sum(v["forecast"], axis=0) for v in views)
+    tot_sup = sum(np.array(v["supply"]) for v in views)
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.5, 3.3), gridspec_kw={"width_ratios": [1.35, 1]})
+    # Left: clean network-wide 24h curve
+    ax1.fill_between(h, tot_drawn, step="mid", color="#2563EB", alpha=0.22, lw=0, label="Load after plan")
+    ax1.step(h, tot_drawn, where="mid", color="#2563EB", lw=1.8)
+    ax1.step(h, tot_fc, where="mid", color=INK, lw=1.6, ls="--", label="Forecast demand")
+    ax1.step(h, tot_sup, where="mid", color="#DC2626", lw=2.2, label="Available supply")
+    ax1.set_title("Network total (24 hours)", fontsize=10.5, fontweight="bold", loc="left", color=INK, pad=8)
+    ax1.set_xlabel("Hour of day", fontsize=8.5, color="#56616D")
+    ax1.set_ylabel("MW", fontsize=8.5, color="#56616D")
+    ax1.set_xticks([0, 4, 8, 12, 16, 20, 23])
+    ax1.set_xticklabels(["00:00", "04:00", "08:00", "12:00", "16:00", "20:00", "23:00"], fontsize=8, color="#56616D")
+    ax1.tick_params(axis="y", labelsize=8, colors="#56616D")
+    ax1.grid(axis="y", color=GRID, lw=0.6)
+    ax1.legend(fontsize=8, frameon=False, loc="upper left")
+    for sp in ("top", "right"):
+        ax1.spines[sp].set_visible(False)
+    for sp in ("left", "bottom"):
+        ax1.spines[sp].set_color(GRID)
+
+    # Right: peak hour comparison per station
+    x = np.arange(len(st))
+    w = 0.26
+    pk_dem, pk_on, pk_sup = [], [], []
+    for v in views:
+        dem = np.sum(v["forecast"], axis=0)
+        pk = int(np.argmax(dem))
+        pk_dem.append(float(dem[pk]))
+        pk_on.append(float(np.sum(v["drawn"], axis=0)[pk]))
+        pk_sup.append(float(v["supply"][pk]))
+
+    ax2.bar(x - w, pk_dem, width=w, color="#CBD5E1", label="Peak demand")
+    ax2.bar(x, pk_on, width=w, color="#2563EB", label="Planned load")
+    ax2.bar(x + w, pk_sup, width=w, color="#DC2626", label="Supply at peak")
+    ax2.set_title("Peak hour by station", fontsize=10.5, fontweight="bold", loc="left", color=INK, pad=8)
+    ax2.set_xticks(x)
+    ax2.set_xticklabels(st, fontsize=9, fontweight="bold", color=INK)
+    ax2.set_ylabel("MW", fontsize=8.5, color="#56616D")
+    ax2.tick_params(axis="y", labelsize=8, colors="#56616D")
+    ax2.grid(axis="y", color=GRID, lw=0.6)
+    ax2.legend(fontsize=7.5, frameon=False, loc="upper right")
+    for sp in ("top", "right"):
+        ax2.spines[sp].set_visible(False)
+    for sp in ("left", "bottom"):
+        ax2.spines[sp].set_color(GRID)
+
+    fig.tight_layout(pad=1.4)
     b = io.BytesIO()
-    fig.savefig(b, format="png", dpi=160)
+    fig.savefig(b, format="png", dpi=180)
     plt.close(fig)
     return b.getvalue()
 
 
 def _risk_chart(eng, wid) -> bytes:
-    A = eng.R["A"][eng.R["A"].window_id == wid]
-    fd = eng.R["feeders"]
-    M = A.pivot(index="feeder_id", columns="block", values="trip_prob").reindex(fd.feeder_id).to_numpy().T
-    fig, ax = plt.subplots(figsize=(11, 1.7))
-    im = ax.imshow(M, aspect="auto", cmap="YlOrRd", vmin=0, vmax=max(0.4, float(np.nanmax(M))))
-    ax.set_yticks(range(4), ["00-06", "06-12", "12-18", "18-24"], fontsize=7)
-    ax.set_xticks(range(len(fd)), fd.feeder_id, fontsize=5.5, rotation=90)
-    for sp in ax.spines.values():
-        sp.set_visible(False)
-    cb = fig.colorbar(im, ax=ax, pad=0.01, fraction=0.02)
-    cb.ax.tick_params(labelsize=6)
-    fig.tight_layout()
+    A = eng.R["A"][eng.R["A"].window_id == wid].copy()
+    fd = eng.R["feeders"].set_index("feeder_id")
+    blk = ["00-06", "06-12", "12-18", "18-24"]
+    top = A.sort_values("trip_prob", ascending=False).head(10).iloc[::-1]
+
+    labels = [f"{r.feeder_id} ({fd.loc[r.feeder_id, 'grid_station']}) · {blk[int(r.block)]}" for r in top.itertuples()]
+    vals = [float(r.trip_prob) * 100.0 for r in top.itertuples()]
+    cols = ["#DC2626" if v >= 50 else "#D97706" if v >= 35 else "#2563EB" for v in vals]
+
+    fig, ax = plt.subplots(figsize=(10.5, 3.0))
+    bars = ax.barh(labels, vals, color=cols, height=0.62)
+    ax.axvline(35, color="#D97706", ls="--", lw=1.2, label="35% watch level")
+    for bar, v in zip(bars, vals):
+        ax.text(v + 1.2, bar.get_y() + bar.get_height() / 2, f"{v:.0f}%", va="center", ha="left", fontsize=8.5, fontweight="bold", color=INK)
+    ax.set_xlim(0, max(65, max(vals, default=50) + 12))
+    ax.set_xlabel("Trip probability (%)", fontsize=8.5, color="#56616D")
+    ax.set_title("Top 10 highest trip-risk feeder windows", fontsize=10.5, fontweight="bold", loc="left", color=INK, pad=8)
+    ax.tick_params(axis="y", labelsize=8.5, colors=INK)
+    ax.tick_params(axis="x", labelsize=8, colors="#56616D")
+    ax.grid(axis="x", color=GRID, lw=0.6)
+    ax.legend(fontsize=8, frameon=False, loc="lower right")
+    for sp in ("top", "right"):
+        ax.spines[sp].set_visible(False)
+    for sp in ("left", "bottom"):
+        ax.spines[sp].set_color(GRID)
+
+    fig.tight_layout(pad=1.2)
     b = io.BytesIO()
-    fig.savefig(b, format="png", dpi=160)
+    fig.savefig(b, format="png", dpi=180)
     plt.close(fig)
     return b.getvalue()
 
