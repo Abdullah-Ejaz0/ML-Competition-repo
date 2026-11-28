@@ -587,6 +587,25 @@ async function renderStation() {
     track.addEventListener("wheel", e => {
       if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); track.scrollLeft += e.deltaY; }
     }, { passive: false });
+    let dragDown = false, dragMoved = false, dragStartX = 0, dragStartLeft = 0;
+    track.addEventListener("pointerdown", e => {
+      if (e.button !== 0) return;
+      dragDown = true; dragMoved = false; dragStartX = e.clientX; dragStartLeft = track.scrollLeft;
+    });
+    window.addEventListener("pointermove", e => {
+      if (!dragDown) return;
+      const dx = e.clientX - dragStartX;
+      if (!dragMoved && Math.abs(dx) > 4) { dragMoved = true; track.classList.add("dragging"); }
+      if (dragMoved) track.scrollLeft = dragStartLeft - dx;
+    });
+    const endDrag = () => {
+      if (!dragDown) return;
+      dragDown = false; track.classList.remove("dragging");
+      if (dragMoved) setTimeout(() => { dragMoved = false; }, 0);
+    };
+    window.addEventListener("pointerup", endDrag);
+    window.addEventListener("pointercancel", endDrag);
+    track.addEventListener("click", e => { if (dragMoved) { e.preventDefault(); e.stopPropagation(); } }, true);
 
     $$("button[data-key]", bar).forEach(btn => btn.onclick = () => {
       const k = btn.dataset.key;

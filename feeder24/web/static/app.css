@@ -204,7 +204,9 @@ main { margin-left: var(--rail); padding: calc(var(--top) + 24px) 28px 48px; max
 .series-sep { width: 1px; height: 22px; background: var(--line); flex: none; }
 .series-slider { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; }
 .series-track { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; overflow-x: auto; scroll-behavior: smooth;
-  scrollbar-width: none; padding: 2px 0; }
+  scrollbar-width: none; padding: 2px 0; cursor: grab; user-select: none; }
+.series-track.dragging { cursor: grabbing; scroll-behavior: auto; }
+.series-track.dragging .series-btn { cursor: grabbing; }
 .series-track::-webkit-scrollbar { display: none; }
 .series-nav { width: 26px; height: 26px; flex: none; border-radius: 50%; border: 1px solid var(--line); background: var(--panel);
   color: var(--muted); font: 700 .9rem var(--body); display: grid; place-items: center; cursor: pointer; line-height: 1; }
