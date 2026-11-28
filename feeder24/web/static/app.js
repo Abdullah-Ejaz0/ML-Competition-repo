@@ -701,11 +701,42 @@ async function renderStation() {
     text: s.trip.map(r => r.map(v => `${Math.round(v * 100)}%${v >= thr ? " ⚑" : ""}`)), texttemplate: "%{text}", textfont: { size: 11 },
     colorbar: { thickness: 10, tickformat: ".0%" }, xgap: 2, ygap: 2, hovertemplate: "%{y} %{x}: %{z:.1%}<extra></extra>" }],
     { hovermode: "closest", margin: { l: 64, r: 8, t: 4, b: 30 }, yaxis: { autorange: "reversed" } });
-  const runs = row => { const out = []; let h = 0; while (h < 24) { if (row[h]) { const a = h; while (h < 24 && row[h]) h++; out.push(`${String(a).padStart(2, "0")}:00–${String(h).padStart(2, "0")}:00`); } else h++; } return out.join(", ") || "—"; };
-  $("#st-table").innerHTML = `<thead><tr><th>Feeder</th><th>Type</th><th class="num">Priority</th><th>Switch off</th><th class="num">Hours</th><th class="num">Peak MW</th><th class="num">Max trip risk</th></tr></thead><tbody>`
-    + s.feeders.map((f, i) => `<tr><td>${labels[i]}</td><td>${s.category[i]}</td><td class="num">${s.priority[i]}</td><td>${runs(s.plan[i])}</td>
-      <td class="num">${s.plan[i].reduce((a, b) => a + b, 0)}</td><td class="num">${fmt(Math.max(...s.forecast[i]), 2)}</td>
-      <td class="num">${Math.round(Math.max(...s.trip[i]) * 100)}%</td></tr>`).join("") + "</tbody>";
+  const runs = row => {
+    const out = []; let h = 0;
+    while (h < 24) {
+      if (row[h]) { const a = h; while (h < 24 && row[h]) h++; out.push(`${String(a).padStart(2, "0")}:00–${String(h).padStart(2, "0")}:00`); }
+      else h++;
+    }
+    return out;
+  };
+  const maxPeakMw = Math.max(0.1, ...s.forecast.map(row => Math.max(...row)));
+  const tbl = $("#st-table");
+  tbl.className = "tbl tbl-sched";
+  tbl.innerHTML = `<thead><tr><th>Feeder</th><th>Type</th><th class="num">Priority</th><th>Switch-off windows</th><th class="num">Off</th><th class="num">Peak MW</th><th class="num">Max trip risk</th></tr></thead><tbody>`
+    + s.feeders.map((f, i) => {
+      const isCrit = Boolean(s.critical[i]);
+      const winList = runs(s.plan[i]);
+      const offH = s.plan[i].reduce((a, b) => a + b, 0);
+      const peakMw = Math.max(...s.forecast[i]);
+      const peakPct = Math.round((peakMw / maxPeakMw) * 100);
+      const maxRisk = Math.max(...s.trip[i]);
+      const riskPct = Math.round(maxRisk * 100);
+      const riskCls = maxRisk >= 0.4 ? "high" : maxRisk >= thr ? "med" : "low";
+      const prioWord = isCrit ? "Critical" : s.priority[i] >= 3 ? "High" : s.priority[i] >= 2 ? "Med" : "Normal";
+      const winHtml = winList.length
+        ? `<div class="fs-windows">${winList.map(w => `<span class="fs-win">${w}</span>`).join("")}</div>`
+        : `<span class="fs-none">${isCrit ? "Protected (never shed)" : "No shedding"}</span>`;
+      const offTag = offH ? `<span class="tag fail">${offH}h</span>` : `<span class="tag pass">0h</span>`;
+      return `<tr>
+        <td><span class="fs-feeder">${esc(f)}${isCrit ? ` <span class="tag info">★ Critical</span>` : ""}</span></td>
+        <td><span class="fs-type">${esc(s.category[i])}</span></td>
+        <td class="num"><span class="fs-prio"><b>${s.priority[i]}</b> · ${prioWord}</span></td>
+        <td>${winHtml}</td>
+        <td class="num">${offTag}</td>
+        <td class="num"><div class="fs-peak"><span>${fmt(peakMw, 2)}</span><span class="fs-peak-bar"><i style="width:${peakPct}%"></i></span></div></td>
+        <td class="num"><span class="fs-risk ${riskCls}">${riskPct}%</span></td>
+      </tr>`;
+    }).join("") + "</tbody>";
 }
 
 /* ------------------------------------------------------------------ alerts */

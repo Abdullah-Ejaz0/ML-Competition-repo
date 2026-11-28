@@ -312,6 +312,24 @@ main { margin-left: var(--rail); padding: calc(var(--top) + 24px) 28px 48px; max
 .tbl th { text-align: left; color: var(--muted); font-weight: 500; padding: 7px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .tbl td { padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .tbl td.num, .tbl th.num { text-align: right; font-family: var(--display); font-variant-numeric: tabular-nums; }
+.tbl tbody tr:hover { background: var(--bg); }
+.tbl-sched td { padding: 10px 12px; vertical-align: middle; }
+.tbl-sched th { padding: 9px 12px; font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; }
+.fs-feeder { display: inline-flex; align-items: center; gap: 6px; font-family: var(--display); font-weight: 600; font-size: .95rem; white-space: nowrap; }
+.fs-type { display: inline-block; padding: 2px 8px; border-radius: var(--r-sm); background: var(--panel-2); color: var(--muted); font-size: .78rem; text-transform: capitalize; }
+.fs-prio { display: inline-flex; align-items: center; gap: 4px; font-size: .82rem; color: var(--muted); white-space: nowrap; }
+.fs-prio b { font-family: var(--display); color: var(--ink); font-size: .9rem; }
+.fs-windows { display: flex; flex-wrap: wrap; gap: 5px; }
+.fs-win { display: inline-block; padding: 2px 7px; border-radius: 4px; background: var(--bg); border: 1px solid var(--line);
+  font: 500 .78rem var(--display); font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap; }
+.fs-none { font-size: .82rem; color: var(--muted); }
+.fs-peak { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 3px; min-width: 64px; }
+.fs-peak-bar { width: 58px; height: 4px; border-radius: 999px; background: var(--panel-2); overflow: hidden; }
+.fs-peak-bar i { display: block; height: 100%; border-radius: 999px; background: var(--blue); opacity: .75; }
+.fs-risk { display: inline-block; min-width: 44px; text-align: center; padding: 2px 8px; border-radius: 999px; font-weight: 600; font-size: .82rem; }
+.fs-risk.high { background: var(--red-soft); color: var(--red); }
+.fs-risk.med { background: var(--amber-soft); color: var(--amber); }
+.fs-risk.low { background: var(--green-soft); color: var(--green); }
 .tag { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: .78rem; font-weight: 600; background: var(--panel-2); color: var(--muted); }
 .tag.pass, .tag.ok { background: var(--green-soft); color: var(--green); }
 .tag.warn, .tag.warning { background: var(--amber-soft); color: var(--amber); }
