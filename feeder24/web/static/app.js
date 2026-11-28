@@ -665,7 +665,8 @@ async function renderStation() {
     </div>`;
   }).join("");
 
-  const headHours = HOURS.map(h => `<span>${String(h).padStart(2, "0")}</span>`).join("");
+  const headHours = HOURS.map(h => `<span class="sw-hr-cell${h % 6 === 0 ? " q" : ""}" title="${String(h).padStart(2, "0")}:00–${String(h + 1).padStart(2, "0")}:00">${String(h).padStart(2, "0")}</span>`).join("");
+  const guideCols = HOURS.map(() => `<i></i>`).join("");
   const footBars = hourTotals.map((cnt, h) => {
     const pctH = cnt ? Math.max(18, Math.round((cnt / maxHourOff) * 100)) : 8;
     const cls = cnt >= 3 ? "hot" : cnt >= 1 ? "warm" : "";
@@ -677,7 +678,10 @@ async function renderStation() {
 
   planEl.innerHTML = `<div class="sw-grid">
     <div class="sw-row sw-row-head"><div class="sw-label muted">Feeder</div><div class="sw-hours">${headHours}</div><div class="sw-total muted">Total</div></div>
-    ${feederRowsHtml}
+    <div class="sw-body">
+      <div class="sw-guides" aria-hidden="true"><span></span><div class="sw-guide-cols">${guideCols}</div><span></span></div>
+      ${feederRowsHtml}
+    </div>
     <div class="sw-row sw-row-foot">
       <div class="sw-foot-label"><strong>Off per hour</strong><span>out of ${s.feeders.length} feeders</span></div>
       <div class="sw-foot-bars">${footBars}</div>
