@@ -336,7 +336,7 @@ async function renderOverview() {
     const after = s.drawn.reduce((a, f) => a + f[pk], 0);
     const pct = Math.min(120, Math.round((after / sup) * 100));
     const state = s.overload_hours.length ? "overload" : s.short_hours ? "short" : "ok";
-    const gaugeColor = state === "overload" ? c.red : state === "short" ? c.amber : c.green;
+    const gaugeColor = state === "overload" ? c.red : state === "short" ? c.blue : c.green;
     ecMount(`gauge-${s.station}`, document.getElementById(`ec-g-${s.station}`), {
       animationDuration: 350,
       series: [{

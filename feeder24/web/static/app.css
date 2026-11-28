@@ -3,9 +3,9 @@
    (deepened to amber for contrast) = warning, phase blue = interactive. Neutrals are switchgear grey and slate.
    Type: Bahnschrift (DIN, the lettering of engineering signage) for headings and every number; system UI for body. */
 :root {
-  --bg: #F5F7F8; --panel: #FFFFFF; --panel-2: #EEF1F4; --ink: #1D2733; --muted: #5B6672; --line: #D5DBE1;
-  --blue: #2457A6; --blue-soft: #E3EBF7; --amber: #B87E00; --amber-soft: #FBF1D9; --red: #C0392B; --red-soft: #F8E3E0;
-  --green: #2E7D4F; --green-soft: #E2F1E8; --focus: #2457A6;
+  --bg: #F6F8FA; --panel: #FFFFFF; --panel-2: #EDF1F5; --ink: #111827; --muted: #5B6678; --line: #DCE2EA;
+  --blue: #2563EB; --blue-soft: #EFF6FF; --amber: #D97706; --amber-soft: #FEF3C7; --red: #DC2626; --red-soft: #FEE2E2;
+  --green: #059669; --green-soft: #DCFCE7; --focus: #2563EB;
   --display: "Bahnschrift", "DIN Alternate", "D-DIN", "Barlow Semi Condensed", "Arial Narrow", system-ui, sans-serif;
   --body: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Roboto, sans-serif;
   --r-sm: 4px; --r-md: 8px; --r-lg: 14px;
@@ -13,9 +13,9 @@
   color-scheme: light;
 }
 [data-theme="dark"] {
-  --bg: #101822; --panel: #16212D; --panel-2: #1C2936; --ink: #E2E8EE; --muted: #93A0AE; --line: #283747;
-  --blue: #6C9BE0; --blue-soft: #1D2F48; --amber: #E2AE3A; --amber-soft: #3A2F17; --red: #E06A5C; --red-soft: #3D211F;
-  --green: #5DBB86; --green-soft: #183326; --focus: #8DB4F0;
+  --bg: #0F172A; --panel: #162033; --panel-2: #1E293B; --ink: #F1F5F9; --muted: #94A3B8; --line: #293548;
+  --blue: #60A5FA; --blue-soft: #172554; --amber: #F59E0B; --amber-soft: #3B280D; --red: #F87171; --red-soft: #3B1818;
+  --green: #34D399; --green-soft: #0F2E22; --focus: #60A5FA;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
