@@ -570,9 +570,14 @@ async function renderStation() {
       <i class="swatch" style="background:${f.color}"></i>${esc(f.label)}<span class="mwh">${fmt(f.mwh, 0)} MWh</span>
     </button>`).join("");
 
-    bar.innerHTML = `<div class="series-group">${lineBtns}</div><span class="series-sep" aria-hidden="true"></span>`
-      + `<div class="series-group">${feederBtns}</div>`
-      + `<div class="series-bulk"><button type="button" data-bulk="all">Show all</button><button type="button" data-bulk="feeders-off">Hide feeders</button></div>`;
+    bar.innerHTML = `<div class="series-row series-row-top">
+        <div class="series-group"><span class="series-lbl">Lines</span>${lineBtns}</div>
+        <div class="series-bulk"><button type="button" data-bulk="all">Show all</button><button type="button" data-bulk="feeders-off">Hide feeders</button></div>
+      </div>
+      <div class="series-row">
+        <span class="series-lbl">Feeders</span>
+        <div class="series-group">${feederBtns}</div>
+      </div>`;
 
     $$("button[data-key]", bar).forEach(btn => btn.onclick = () => {
       const k = btn.dataset.key;

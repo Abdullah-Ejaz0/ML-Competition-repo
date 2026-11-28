@@ -198,11 +198,13 @@ main { margin-left: var(--rail); padding: calc(var(--top) + 24px) 28px 48px; max
 .usage-key { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .usage-dot { width: 10px; height: 10px; border-radius: 3px; flex: none; }
 
-.series-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 12px; margin-bottom: 10px;
+.series-bar { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; margin-bottom: 10px;
   background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-md); }
-.series-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.series-sep { width: 1px; height: 22px; background: var(--line); margin: 0 4px; }
-.series-btn { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px;
+.series-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.series-row-top { justify-content: space-between; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.series-lbl { font-size: .74rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); min-width: 52px; }
+.series-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1; }
+.series-btn { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
   background: var(--panel); border: 1.5px solid var(--line); color: var(--ink); font: 600 .8rem var(--display);
   font-variant-numeric: tabular-nums; cursor: pointer; transition: all .14s ease; }
 .series-btn:hover { border-color: var(--blue); transform: translateY(-1px); }
@@ -211,9 +213,9 @@ main { margin-left: var(--rail); padding: calc(var(--top) + 24px) 28px 48px; max
 .series-btn .swatch.line { width: 14px; height: 3px; border-radius: 2px; }
 .series-btn .swatch.dash { width: 14px; height: 0; border-top: 2px dashed currentColor; background: none !important; }
 .series-btn .mwh { font-family: var(--body); font-weight: 400; font-size: .73rem; color: var(--muted); }
-.series-bulk { margin-left: auto; display: inline-flex; gap: 4px; }
-.series-bulk button { padding: 4px 8px; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--panel);
-  color: var(--muted); font: 500 .75rem var(--body); cursor: pointer; }
+.series-bulk { display: inline-flex; gap: 6px; flex: none; }
+.series-bulk button { padding: 4px 10px; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--panel);
+  color: var(--muted); font: 500 .76rem var(--body); cursor: pointer; }
 .series-bulk button:hover { color: var(--blue); border-color: var(--blue); }
 
 /* ---------- KPI band ---------- */
