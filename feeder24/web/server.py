@@ -170,10 +170,12 @@ def reports():
 
 
 @app.get("/api/report/day/{wid}.pdf")
-def report_day(wid: int):
+def report_day(wid: int, download: int = 0):
     _ready()
+    fname = f"daily_report_{engine.R['windows'][wid]:%Y-%m-%d}.pdf"
+    disp = "attachment" if download else "inline"
     return FileResponse(day_pdf(engine, wid), media_type="application/pdf",
-                        filename=f"daily_report_{engine.R['windows'][wid]:%Y-%m-%d}.pdf")
+                        headers={"Content-Disposition": f'{disp}; filename="{fname}"'})
 
 
 @app.get("/api/report/workbook.xlsx")
