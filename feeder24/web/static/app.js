@@ -677,7 +677,11 @@ async function renderStation() {
   }).join("");
 
   planEl.innerHTML = `<div class="sw-grid">
-    <div class="sw-row sw-row-head"><div class="sw-label muted">Feeder</div><div class="sw-hours">${headHours}</div><div class="sw-total muted">Total</div></div>
+    <div class="sw-row sw-row-head">
+      <div class="sw-label muted">Feeder</div>
+      <div class="sw-hours-wrap"><div class="sw-hours-title">Hours</div><div class="sw-hours">${headHours}</div></div>
+      <div class="sw-total muted">Total</div>
+    </div>
     <div class="sw-body">
       <div class="sw-guides" aria-hidden="true"><span></span><div class="sw-guide-cols">${guideCols}</div><span></span></div>
       ${feederRowsHtml}

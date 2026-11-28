@@ -233,7 +233,9 @@ main { margin-left: var(--rail); padding: calc(var(--top) + 24px) 28px 48px; max
 .sw-plan { overflow-x: auto; padding-bottom: 4px; }
 .sw-grid { position: relative; min-width: 720px; display: flex; flex-direction: column; gap: 6px; }
 .sw-row { position: relative; z-index: 1; display: grid; grid-template-columns: 112px minmax(0, 1fr) 82px; align-items: center; gap: 12px; }
-.sw-row-head { padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.sw-row-head { padding-bottom: 8px; border-bottom: 1px solid var(--line); align-items: end; }
+.sw-hours-wrap { display: flex; flex-direction: column; gap: 4px; }
+.sw-hours-title { font-family: var(--display); font-size: .72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); text-align: center; }
 .sw-row-foot { padding-top: 8px; margin-top: 4px; border-top: 1px solid var(--line); }
 .sw-label { display: flex; align-items: center; gap: 6px; font-family: var(--display); font-weight: 600; font-size: .92rem; white-space: nowrap; }
 .sw-label .sw-cat { font-family: var(--body); font-weight: 400; font-size: .72rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
