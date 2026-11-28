@@ -1,8 +1,11 @@
 """Control-room website: the engine runs the full automatic pipeline on data/test and every feature answers."""
+import os
 import zipfile
 from pathlib import Path
 
 import pytest
+
+os.environ["FEEDER_ASSISTANT"] = "offline"      # these tests check the offline assistant; test_gemini.py covers Gemini
 
 ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.skipif(not (ROOT / "artifacts" / "feeder24" / "bundle.joblib").exists(), reason="model not trained")

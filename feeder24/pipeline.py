@@ -19,7 +19,7 @@ import lightgbm as lgb
 import numpy as np
 import pandas as pd
 from joblib import Parallel, delayed
-from sklearn.metrics import f1_score, r2_score, roc_auc_score
+from sklearn.metrics import average_precision_score, f1_score, r2_score, roc_auc_score
 
 from . import features as F
 from .io import load_test, load_train
@@ -30,28 +30,70 @@ ART = ROOT / "artifacts" / "feeder24"
 N_FOLDS = 6
 SEED = 42
 
-B_PARAMS = dict(objective="huber", alpha=0.3, learning_rate=0.06, num_leaves=63, min_child_samples=60,
-                feature_fraction=0.8, bagging_fraction=0.8, bagging_freq=1, lambda_l2=5.0,
-                n_estimators=700, verbose=-1, random_state=SEED, n_jobs=-1)
+B_PARAMS = dict(objective="huber", alpha=0.3, learning_rate=0.045, num_leaves=95, min_child_samples=60,
+                feature_fraction=0.75, bagging_fraction=0.8, bagging_freq=1, lambda_l2=5.0,
+                n_estimators=950, verbose=-1, random_state=SEED, n_jobs=-1)
 A_PARAMS = dict(objective="binary", learning_rate=0.02, num_leaves=7, min_child_samples=100,
                 feature_fraction=0.7, bagging_fraction=0.8, bagging_freq=1, lambda_l2=10.0,
                 n_estimators=800, verbose=-1, random_state=SEED, n_jobs=-1)
 A_SEEDS = (SEED, SEED + 1, SEED + 2)
 
 
-class SeedBagA:
-    """Average of LightGBM classifiers trained with different seeds (CV: +0.002 AUC, +0.004 F1, still calibrated)."""
+# Chosen on month-grouped CV (AUC 0.7739 -> 0.7775, F1 0.2907 -> 0.2924, Jul-Oct AUC 0.7715 -> 0.7731, F1 0.2922 -> 0.2965)
+A_CATS = ["feeder_num", "category", "station"]   # identifiers are labels, not quantities
+A_XGB = True                                      # average with a depth-3 XGBoost
+A_F12_SPLIT = True                                # F12 before the Feb-2026 load transfer is a different feeder
+A_USE_STATION = True                              # same-station block features (features.A_STATION)
+B_USE_PEER = True                                 # peer-category demand features (features.B_PEER)
+B_USE_EXTRA = True                                # station-peer and day-type profiles (features.B_EXTRA)
+A_USE_PHYS = True                                 # interaction / recency features (features.A_PHYS)
+A_XGB_CAT = False                                 # XGBoost with ids as categories
 
-    def __init__(self, params, seeds=A_SEEDS):
-        self.params, self.seeds = params, seeds
+
+class SeedBagA:
+    """LightGBM classifiers with different seeds (ids treated as categories), averaged with a shallow XGBoost.
+    Probabilities are averaged, so they stay calibrated."""
+
+    def __init__(self, params, seeds=A_SEEDS, cats=None, xgb=False, xgb_cat=False):
+        self.params, self.seeds, self.cats, self.xgb, self.xgb_cat = params, seeds, cats, xgb, xgb_cat
+
+    def _xgb_X(self, X):
+        if not getattr(self, "xgb_cat", False) or not self.cats:
+            return X
+        X = self._prep(X)
+        for c in self.cats:
+            X[c] = pd.Categorical(X[c], categories=list(range(0, 64)))
+        return X
+
+    def _prep(self, X):
+        cats = getattr(self, "cats", None)
+        if not cats:
+            return X
+        X = X.copy()
+        for c in cats:
+            X[c] = X[c].fillna(0).astype(int).clip(lower=0)
+        return X
 
     def fit(self, X, y):
-        self.models = [lgb.LGBMClassifier(**{**self.params, "random_state": s}).fit(X, y) for s in self.seeds]
+        Xc = self._prep(X)
+        p = {**self.params, "cat_smooth": 20.0} if self.cats else self.params
+        self.models = [lgb.LGBMClassifier(**{**p, "random_state": s}).fit(Xc, y, categorical_feature=self.cats or "auto")
+                       for s in self.seeds]
         self.feature_importances_ = np.mean([m.feature_importances_ for m in self.models], axis=0)
+        self.xgb_model = None
+        if self.xgb:
+            from xgboost import XGBClassifier
+            self.xgb_model = XGBClassifier(n_estimators=700, learning_rate=0.02, max_depth=3, min_child_weight=80,
+                                           subsample=0.8, colsample_bytree=0.7, reg_lambda=10.0, n_jobs=-1,
+                                           random_state=SEED, tree_method="hist",
+                                           enable_categorical=bool(self.xgb_cat)).fit(self._xgb_X(X), y)
         return self
 
     def predict_proba(self, X):
-        return np.mean([m.predict_proba(X) for m in self.models], axis=0)
+        p = np.mean([m.predict_proba(self._prep(X)) for m in self.models], axis=0)
+        if getattr(self, "xgb_model", None) is not None:
+            p = (p + self.xgb_model.predict_proba(self._xgb_X(X))) / 2
+        return p
 
 
 def log(*a):
@@ -157,8 +199,9 @@ def plan_day(fc, avail, w, crit, margin, buffer_mw, time_limit=120.0, node_limit
     """fc [n, 24] forecast for one station; best of MILP and greedy judged on the planning forecast."""
     p1 = plan_station(fc, avail, w, crit, margin, buffer_mw, time_limit, node_limit)
     p2 = greedy_station(fc, avail, w, crit, margin, buffer_mw)
-    plan_dem = fc * (1 + margin) + np.broadcast_to(np.asarray(buffer_mw, float), (24,))[None, :] / max(len(fc), 1)
-    c1, c2 = replay_cost(p1, plan_dem, avail, w, crit), replay_cost(p2, plan_dem, avail, w, crit)
+    plan_dem = fc * (1 + margin)
+    head = avail - np.broadcast_to(np.asarray(buffer_mw, float), (24,))
+    c1, c2 = replay_cost(p1, plan_dem, head, w, crit), replay_cost(p2, plan_dem, head, w, crit)
     return p1 if c1 <= c2 else p2
 
 
@@ -211,6 +254,10 @@ def train(data_root="data", fast=False, test_dir_for_supply="data/test"):
     results = {}
     for use_id in [False]:   # feeder_id was tested: no real CV gain, and worse when feeders get re-arranged
         cols = F.b_feature_cols(dfb, use_id)
+        if not B_USE_PEER:
+            cols = [c for c in cols if c not in F.B_PEER]
+        if not B_USE_EXTRA:
+            cols = [c for c in cols if c not in F.B_EXTRA]
         oof = cv_b(dfb, cols, params)
         results[use_id] = (oof, cols, b_metrics(dfb, oof))
         log(f"B CV feeder_id={use_id}:", results[use_id][2], "| Jul-Oct 2025:", b_metrics(dfb, oof, season))
@@ -220,6 +267,13 @@ def train(data_root="data", fast=False, test_dir_for_supply="data/test"):
     oof_b, cols_b, mb = results[use_id]
     metrics["b_cv"] = mb
     metrics["b_cv_jul_oct_2025"] = b_metrics(dfb, oof_b, season)
+    # extra rubric metrics: MSE / MAE per feeder-hour, and RMSE of the station totals (what Task C depends on)
+    okm = dfb["y"].notna().to_numpy() & ~np.isnan(oof_b)
+    err = ((dfb["y"] - oof_b) * dfb["L"]).to_numpy()[okm]
+    st_map = dict(zip(feeders["feeder_id"], feeders["grid_station"]))
+    se = pd.DataFrame({"date": dfb["date"].to_numpy()[okm], "hour": dfb["hour"].to_numpy()[okm],
+                       "st": dfb["feeder_id"].map(st_map).to_numpy()[okm], "e": err}).groupby(["date", "hour", "st"])["e"].sum()
+    mb.update(mse=float(np.mean(err ** 2)), mae=float(np.mean(np.abs(err))), station_rmse=float(np.sqrt(np.mean(se ** 2))))
     metrics["b_use_feeder_id"] = bool(use_id)
     metrics["b_cv_by_variant"] = {str(k): v[2] for k, v in results.items()}
     log("fitting final B")
@@ -239,13 +293,19 @@ def train(data_root="data", fast=False, test_dir_for_supply="data/test"):
     lab_a = labels.set_index(["date", "feeder_id", "block"])["trip"]
     dfa["trip"] = [lab_a.get((d, f, b), np.nan) for d, f, b in zip(dfa["date"], dfa["feeder_id"], dfa["block"])]
     dfa = dfa.dropna(subset=["trip"]).reset_index(drop=True)
+    if A_F12_SPLIT:   # in training only: pre-transfer F12 gets its own id (at test time F12 is the post-transfer feeder)
+        dfa.loc[(dfa.feeder_id == "F12") & (dfa.date < "2026-02-01"), "feeder_num"] = 41
     colsa = a_cols(dfa)
+    if not A_USE_STATION:
+        colsa = [c for c in colsa if c not in F.A_STATION]
+    if not A_USE_PHYS:
+        colsa = [c for c in colsa if c not in F.A_PHYS]
     ap = dict(A_PARAMS)
     if fast:
         ap["n_estimators"] = 400
     oof_a = np.full(len(dfa), np.nan)
     for tr, va in month_folds(dfa["date"]):
-        m = SeedBagA(ap).fit(dfa.iloc[tr][colsa], dfa["trip"].iloc[tr])
+        m = SeedBagA(ap, cats=A_CATS, xgb=A_XGB, xgb_cat=A_XGB_CAT).fit(dfa.iloc[tr][colsa], dfa["trip"].iloc[tr])
         oof_a[va] = m.predict_proba(dfa.iloc[va][colsa])[:, 1]
     ya = dfa["trip"].to_numpy().astype(int)
     thr, f1_at, _, _ = smoothed_f1_threshold(ya, oof_a)
@@ -254,14 +314,31 @@ def train(data_root="data", fast=False, test_dir_for_supply="data/test"):
     log(f"A threshold check: all months {thr:.3f} | Jul-Oct 2025 only {thr_sea:.3f} | F1 on Jul-Oct at global "
         f"{f1_score(ya[sea_a], oof_a[sea_a] >= thr):.4f} vs at seasonal {f1_score(ya[sea_a], oof_a[sea_a] >= thr_sea):.4f}")
     metrics["a_threshold_jul_oct_2025"] = thr_sea
-    base_rate = dfa.groupby(["feeder_id", "block"])["trip"].transform("mean")
+    # baseline: historical trip rate per feeder x block, computed out-of-fold (no validation labels)
+    base_rate = np.full(len(dfa), ya.mean())
+    folds_a = month_folds(dfa["date"])
+    for tr, va in folds_a:
+        rate = dfa.iloc[tr].groupby(["feeder_id", "block"])["trip"].mean()
+        base_rate[va] = [rate.get((f_, b_), ya[tr].mean()) for f_, b_ in zip(dfa["feeder_id"].iloc[va], dfa["block"].iloc[va])]
+    # nested F1: each fold scored with the cut-off chosen on the other folds only (an unbiased F1 estimate)
+    nested = np.zeros(len(dfa), bool)
+    for k, (tr, va) in enumerate(folds_a):
+        others = np.concatenate([v for j, (_, v) in enumerate(folds_a) if j != k])
+        nested[va] = oof_a[va] >= smoothed_f1_threshold(ya[others], oof_a[others])[0]
+    pc = np.clip(oof_a, 1e-6, 1 - 1e-6)
     metrics["a_cv"] = dict(auc=float(roc_auc_score(ya, oof_a)), f1=float(f1_score(ya, oof_a >= thr)),
                            threshold=thr, pos_rate=float(ya.mean()),
                            auc_jul_oct_2025=float(roc_auc_score(ya[sea_a], oof_a[sea_a])),
                            f1_jul_oct_2025=float(f1_score(ya[sea_a], oof_a[sea_a] >= thr)),
+                           f1_nested=float(f1_score(ya, nested)),
+                           accuracy=float(((oof_a >= thr) == ya).mean()),
+                           accuracy_at_0_5=float(((oof_a >= 0.5) == ya).mean()),
+                           pr_auc=float(average_precision_score(ya, oof_a)),
+                           brier=float(np.mean((oof_a - ya) ** 2)),
+                           log_loss=float(-np.mean(ya * np.log(pc) + (1 - ya) * np.log(1 - pc))),
                            auc_feeder_block_rate_baseline=float(roc_auc_score(ya, base_rate)))
     log("A CV:", metrics["a_cv"])
-    model_a = SeedBagA(ap).fit(dfa[colsa], dfa["trip"])
+    model_a = SeedBagA(ap, cats=A_CATS, xgb=A_XGB, xgb_cat=A_XGB_CAT).fit(dfa[colsa], dfa["trip"])
     imp_a = pd.Series(model_a.feature_importances_, colsa).sort_values(ascending=False).head(15).to_dict()
 
     # ------------------------------------------------------------------ Task C margin tuning
@@ -288,7 +365,7 @@ def train(data_root="data", fast=False, test_dir_for_supply="data/test"):
     # feeders (shed + pick-up), so the station error is measured on the feeders that are clean and scaled up to
     # the whole station, provided they carry >= 50% of its forecast load. Warm months only; 3-hour smoothing.
     warm = [i for i, t in enumerate(tlist) if panel.dates[t].month in (5, 6, 7, 8, 9, 10)]
-    sigma, coverage_days = {}, {}
+    sigma, sigma_q85, coverage_days = {}, {}, {}
     ratio_pool = {}                    # per feeder-hour: actual / forecast on clean warm hours (for the backtest)
     for s in stations:
         sel = st == s
@@ -296,20 +373,24 @@ def train(data_root="data", fast=False, test_dir_for_supply="data/test"):
         for i in warm:
             fc, tr = day_arrays(tlist[i])
             fc, tr = fc[:, sel], tr[:, sel]
-            ok = ~np.isnan(tr)
+            seen = ~np.isnan(tr)
             tot = fc.sum(axis=1)
-            cov = np.where(tot > 0, (fc * ok).sum(axis=1) / np.maximum(tot, 1e-9), 0)
-            err = np.where(ok, tr - fc, 0).sum(axis=1) / np.maximum(cov, 1e-9)
+            cov = np.where(tot > 0, (fc * seen).sum(axis=1) / np.maximum(tot, 1e-9), 0)
+            err = np.where(seen, tr - fc, 0).sum(axis=1) / np.maximum(cov, 1e-9)
             E.append(np.where(cov >= 0.5, err, np.nan))
         E = np.array(E)
         coverage_days[s] = np.sum(~np.isnan(E), axis=0).tolist()
         sd = np.nanstd(E, axis=0)
         sd = np.where(np.isnan(sd), np.nanmean(sd), sd)
         sigma[s] = (np.roll(sd, 1) + sd + np.roll(sd, -1)) / 3
+        # alternative: only under-forecasts cause overloads -> upper tail of the error (85th percentile, >= 0)
+        q = np.clip(np.nanpercentile(E, 85, axis=0), 0, None)
+        q = np.where(np.isnan(q), np.nanmean(q), q)
+        sigma_q85[s] = (np.roll(q, 1) + q + np.roll(q, -1)) / 3
     for i in warm:
         fc, tr = day_arrays(tlist[i])
-        ok = ~np.isnan(tr) & (fc > 0.05)
-        for h, j in zip(*np.where(ok)):
+        seen = ~np.isnan(tr) & (fc > 0.05)
+        for h, j in zip(*np.where(seen)):
             ratio_pool.setdefault((j, h), []).append(tr[h, j] / fc[h, j])
     metrics["c_station_sigma_mw"] = {s: [round(float(x), 3) for x in v] for s, v in sigma.items()}
     metrics["c_sigma_days_per_hour"] = coverage_days
@@ -330,13 +411,13 @@ def train(data_root="data", fast=False, test_dir_for_supply="data/test"):
         for s in stations:
             sel = np.where(st == s)[0]
             for h in range(24):
-                ok = ~np.isnan(trd[h, sel])
-                miss = sel[~ok]
+                seen = ~np.isnan(trd[h, sel])
+                miss = sel[~seen]
                 if not len(miss):
                     continue
-                fsum = fcd[h, sel[ok]].sum()
-                if ok.any() and fsum > 0.5:
-                    true[h, miss] = fcd[h, miss] * trd[h, sel[ok]].sum() / fsum
+                fsum = fcd[h, sel[seen]].sum()
+                if seen.any() and fsum > 0.5:
+                    true[h, miss] = fcd[h, miss] * trd[h, sel[seen]].sum() / fsum
                 else:
                     for j in miss:
                         pool = ratio_pool.get((j, h))
@@ -354,9 +435,11 @@ def train(data_root="data", fast=False, test_dir_for_supply="data/test"):
                 cases.append((s, (fc[sel], true[sel], avail, w[sel], crit[sel])))
     # planning load = forecast x (1 + k2) + k1 x sigma[station, hour]: only two numbers are tuned.
     # The setting currently in production (its own sigma) competes on the same cases, so a change must beat it.
-    grid = [(k2, k1, "new") for k2 in [0.02, 0.04, 0.06, 0.08, 0.10] for k1 in [0.0, 0.5, 1.0]] if not fast else \
+    grid = [(k2, k1, "new") for k2 in [0.02, 0.04, 0.06, 0.08] for k1 in [0.0, 0.5, 1.0]] if not fast else \
         [(k2, k1, "new") for k2 in [0.0, 0.04] for k1 in [0.0, 1.0]]
-    sig_sets = {"new": sigma}
+    if not fast:
+        grid += [(0.0, 1.0, "q85"), (0.02, 0.5, "q85"), (0.02, 1.0, "q85"), (0.04, 0.5, "q85")]
+    sig_sets = {"new": sigma, "q85": sigma_q85}
     prev_path = ART / "bundle.joblib"
     if prev_path.exists():
         prev = joblib.load(prev_path)
@@ -407,7 +490,7 @@ def train(data_root="data", fast=False, test_dir_for_supply="data/test"):
         fit["b_forward_baseline_rmse"] = b_metrics(dfb, dfb["prof"].to_numpy(), teb)["rmse"]
         tra = (dfa["date"] < cut - pd.Timedelta(days=7)).to_numpy()
         tea = (dfa["date"] >= cut).to_numpy()
-        pa = SeedBagA(ap).fit(dfa.loc[tra, colsa], dfa.loc[tra, "trip"]).predict_proba(dfa.loc[tea, colsa])[:, 1]
+        pa = SeedBagA(ap, cats=A_CATS, xgb=A_XGB, xgb_cat=A_XGB_CAT).fit(dfa.loc[tra, colsa], dfa.loc[tra, "trip"]).predict_proba(dfa.loc[tea, colsa])[:, 1]
         fit["a_forward_auc"] = float(roc_auc_score(ya[tea], pa))
         fit["a_forward_f1"] = float(f1_score(ya[tea], pa >= thr))
         fit["a_forward_mean_pred"], fit["a_forward_rate"] = float(pa.mean()), float(ya[tea].mean())

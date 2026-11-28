@@ -130,7 +130,34 @@ def day_features(panel: Panel, t: int, cal: pd.DataFrame, static: pd.DataFrame) 
     df["date"] = date
     df["feeder_id"] = np.array(panel.feeders)[fi]
     df["y"] = (panel.clean[t] / L)[hrs, fi]        # NaN in test / masked hours
+    # peer features within the same target day (same 7-day window, no leakage): the average shape of feeders of the
+    # same category restores peaks that a feeder's own (heavily shed) week has flattened. CV: RMSE 0.2869 -> 0.2815
+    # feeders with no meter data in the week (e.g. F40 before it was commissioned) carry a fake flat profile:
+    # they are left out of the peer averages
+    present = ~np.isnan(panel.raw[t - 7:t]).all(axis=(0, 1))
+    pres = present[fi] if MASK_ABSENT else np.ones(len(df), bool)
+    pp, pl = df["prof"].where(pres), df["lag1"].where(pres)
+    for keys, a, b in ((["hour", "category"], "cat_prof", "cat_lag1"), (["hour", "station"], "st_prof", "st_lag1")):
+        df[a] = pp.groupby([df[k] for k in keys]).transform("mean").fillna(df["prof"])
+        df[b] = pl.groupby([df[k] for k in keys]).transform("mean").fillna(df["lag1"])
+    df["prof_vs_cat"] = df["prof"] - df["cat_prof"]
+    df["lag1_diff_prof"] = df["lag1"] - df["prof"]
+    df["lag7_is_imp"] = (np.abs(df["lag7"] - df["prof"]) < 1e-6).astype(float)
+    # same day-type profile: working days vs Sundays / holidays inside the 7-day window
+    hist_dates = [date - pd.Timedelta(days=k) for k in range(7, 0, -1)]
+    dtype_h = np.array([(d.dayofweek == 6) or hol(d) > 0 for d in hist_dates])
+    same = dtype_h == ((date.dayofweek == 6) or hol(date) > 0)
+    dprof = np.nanmean(Hf[same], axis=0) if same.any() else profn
+    df["daytype_prof"] = dprof[hrs, fi]
     return df
+
+
+MASK_ABSENT = True
+B_PEER = ["cat_prof", "cat_lag1", "prof_vs_cat", "lag1_diff_prof", "lag7_is_imp"]
+B_EXTRA = ["st_prof", "st_lag1", "daytype_prof"]
+A_STATION = ["st_pred_blk_cap", "st_trips7_blk", "st_v_min7", "complaints_cap"]
+A_PHYS = ["storm_b", "heat_load_b", "age_load_b", "ramp_b", "hours_pred_over85", "v_std7", "v_drop", "trips_decay",
+          "st_complaints"]
 
 
 B_META = ["date", "feeder_id", "y", "L"]
@@ -215,6 +242,25 @@ def block_features(panel: Panel, t: int, cal: pd.DataFrame, static: pd.DataFrame
     for c in static.columns:
         f[c] = static[c].to_numpy()[fi]
     df = pd.DataFrame(f)
+    # interactions shallow trees cannot build on their own
+    df["storm_b"] = df["wind_max_b"] * np.log1p(df["rain_b"])
+    df["heat_load_b"] = df["temp_max_b"] * df["pred_blk_cap"]
+    df["age_load_b"] = df["tx_age"] * df["pred_blk_cap"]
+    df["ramp_b"] = (np.max(np.diff(pb, axis=1), axis=1) / cap)[blk, fi]
+    df["hours_pred_over85"] = (pb > 0.85 * cap).sum(axis=1)[blk, fi].astype(float)
+    df["v_std7"] = np.nanstd(v, axis=(0, 1))[fi]
+    df["v_drop"] = df["v_last_day"] - df["v_mean7"]
+    decay = 0.7 ** np.arange(7, 0, -1)
+    df["trips_decay"] = (tr.sum(axis=1) * decay[:, None]).sum(axis=0)[fi]
+    # same-station context in the same block: a stressed substation trips feeders together
+    present = ~np.isnan(raw).all(axis=(0, 1))
+    pres = present[fi] if MASK_ABSENT else np.ones(len(df), bool)
+    g = df.groupby(["station", "block"])
+    df["st_complaints"] = g["complaints"].transform("sum")
+    df["st_pred_blk_cap"] = df["pred_blk_cap"].where(pres).groupby([df["station"], df["block"]]).transform("mean").fillna(df["pred_blk_cap"])
+    df["st_trips7_blk"] = g["trips7_blk"].transform("sum")
+    df["st_v_min7"] = g["v_min7"].transform("min")
+    df["complaints_cap"] = df["complaints"] / df["capacity_mw"]
     df["date"] = date
     df["feeder_id"] = np.array(panel.feeders)[fi]
     return df

@@ -180,7 +180,8 @@ def greedy_station(demand_fc, avail, weight, critical, margin=0.05, buffer_mw=0.
     for t in range(T):
         load = pd_[:, t] * (1 + PICKUP * np.minimum(k, K_CAP))
         excess = load.sum() + buffer_mw[t] - avail[t]
-        order = sorted(np.where(~crit)[0], key=lambda j: (run[j] >= RUN_LIMIT) * 1e3 + weight[j] * demand_fc[j, t] / max(load[j], 1e-6))
+        order = sorted(np.where(~crit)[0], key=lambda j: (run[j] >= RUN_LIMIT) * 1e3 + (shed[j, :t].sum() >= DAILY_LIMIT) * 1e3
+                       + weight[j] * demand_fc[j, t] / max(load[j], 1e-6))
         chosen = []
         for j in order:
             if excess <= 0:

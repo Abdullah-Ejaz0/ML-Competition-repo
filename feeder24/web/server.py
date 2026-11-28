@@ -131,15 +131,27 @@ def whatif(body: WhatIf):
     return _clean(engine.what_if(body.window, body.station, body.supply_pct, body.demand_pct, body.failed or None))
 
 
+class Turn(BaseModel):
+    role: str
+    text: str
+
+
 class Ask(BaseModel):
     question: str
     window: int | None = None
+    history: list[Turn] = []
 
 
 @app.post("/api/ask")
 def ask(body: Ask):
     _ready()
-    return _clean(engine.ask(body.question, body.window))
+    return _clean(engine.ask(body.question, body.window, [t.model_dump() for t in body.history]))
+
+
+@app.get("/api/assistant")
+def assistant_info():
+    from .gemini import _models, enabled
+    return {"mode": "gemini" if enabled() else "offline", "models": _models() if enabled() else []}
 
 
 @app.get("/api/health")

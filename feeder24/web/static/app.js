@@ -328,8 +328,12 @@ function renderAssistant() {
 function addMsg(who, html) { const li = document.createElement("li"); li.className = `msg ${who}`; li.innerHTML = html; $("#chat-log").append(li); li.scrollIntoView({ block: "end", behavior: "smooth" }); }
 async function ask(q) {
   addMsg("user", esc(q));
+  S.chat = S.chat || [];
   try {
-    const r = await post("/api/ask", { question: q, window: S.day });
+    const r = await post("/api/ask", { question: q, window: S.day, history: S.chat.slice(-8) });
+    S.chat.push({ role: "user", text: q }, { role: "assistant", text: r.text });
+    const src = r.source === "gemini" ? `<span class="src" title="${esc(r.model ?? "")}">Gemini</span>`
+      : `<span class="src off" title="${esc(r.fallback_reason ?? "No Gemini key set")}">offline</span>`;
     let h = `<p>${esc(r.text)}</p>`;
     if (r.table) h += `<div class="table-wrap"><table class="tbl"><thead><tr>${r.table.columns.map(x => `<th>${esc(x)}</th>`).join("")}</tr></thead><tbody>`
       + r.table.rows.map(row => `<tr>${row.map(v => `<td>${esc(v)}</td>`).join("")}</tr>`).join("") + "</tbody></table></div>";
@@ -340,7 +344,7 @@ async function ask(q) {
       const hash = a.page === "whatif" ? `whatif?supply=${a.supply ?? 0}&demand=${a.demand ?? 0}${a.failed ? `&failed=${a.failed}` : ""}` : a.page;
       if (label) h += `<p class="go"><a class="btn small ghost" href="#${hash}" data-st="${a.station ?? ""}">${label}</a></p>`;
     }
-    addMsg("bot", h);
+    addMsg("bot", h + `<p class="src-row">${src}</p>`);
     $$("#chat-log button[data-q]").forEach(b => b.onclick = () => ask(b.dataset.q));
     $$("#chat-log a[data-st]").forEach(a => a.onclick = () => { if (a.dataset.st) S.station = a.dataset.st; });
   } catch (e) { addMsg("bot", `<p>That did not work: ${esc(e.message)}</p>`); }

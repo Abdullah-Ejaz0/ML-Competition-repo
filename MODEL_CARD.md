@@ -2,7 +2,7 @@
 
 **Run:** `python -m feeder24 train` builds everything, then `python -m feeder24 predict --test_dir <folder> --out <dir>` writes all three submission files. The UI is `python run.py feeder-app` (Streamlit).
 
-**Footprint:** the bundle (`artifacts/feeder24/bundle.joblib`) is 7.6 MB. Training takes about 9 min on 24 cores (7 min of that is tuning the Task C margin). Prediction for 15 windows takes about 17–20 s, and repeated runs give byte-identical output.
+**Footprint:** the bundle (`artifacts/feeder24/bundle.joblib`) is 14.8 MB. Training takes about 14 min on 24 cores (10 min of that is tuning the Task C margin). Prediction for 15 windows takes about 20 s, and repeated runs give byte-identical output.
 
 ## Data preparation
 - **Units:** meter `ts` is UTC and is converted to PKT (+5 h). Per-feeder peak hours match the weather, so no meter has a shifted clock. 7 feeders (F04, F05, F13, F15, F24, F26, F33) logged **kW for months**; any reading over 50 is divided by 1000.
@@ -22,12 +22,14 @@
 
 | Task | Model | CV result | Jul–Oct 2025 | Baseline |
 |---|---|---|---|---|
-| B demand | LightGBM, Huber loss (α 0.3), 3 seeds; predicts the residual vs the 7-day hourly profile, weighted L² so the loss is in MW | RMSE **0.287 MW**, R² 0.970 | 0.297 | 7-day profile: 0.716 |
-| A trip risk | LightGBM (7 leaves, lr 0.02, 800 trees), 3 seeds; uses out-of-fold B forecasts as features | AUC **0.774**, F1 0.291 | 0.771 / 0.295 | feeder×block rate: AUC 0.736 |
-| C shedding | MILP per station-day (below) | mean cost **175** per station-day | — | shed nothing: 919 |
+| B demand | LightGBM (95 leaves, Huber α 0.3), 3 seeds; predicts the residual vs the 7-day hourly profile, weighted L² so the loss is in MW; adds peer features (same-category and same-station average profile and yesterday's load, same day-type profile, imputed-lag flag; feeders with no data in the week, e.g. F40 before commissioning, are left out of the averages) | RMSE **0.2798 MW**, R² 0.971, MSE 0.078, MAE 0.178, station-total RMSE 0.77 | 0.2897 | 7-day profile: 0.716 |
+| A trip risk | LightGBM (7 leaves, 800 trees, feeder / category / station as categorical), 3 seeds, averaged with a depth-3 XGBoost; out-of-fold B forecasts and same-station block features as inputs; pre-Feb-2026 F12 treated as a separate feeder; storm, heat × load, age × load, ramp, voltage-stability and decayed-trip features | AUC **0.7775**, F1 0.293 (nested 0.293), PR-AUC 0.254, Brier 0.045, accuracy 0.901 | 0.7731 / 0.297 | feeder×block rate (out-of-fold): AUC 0.709 |
+| C shedding | MILP per station-day (below) | mean cost **184.3** per station-day (stricter backtest, see below) | — | shed nothing: 863; previous setting: 185 |
 
-- **Cut-off:** `trip_flag = trip_prob ≥ 0.14`. It maximises a smoothed F1 curve on out-of-fold predictions and was fixed before any test score. Probabilities are calibrated: mean prediction 0.052 against a 0.053 positive rate.
-- **Tried and dropped:** `feeder_id` as a feature (no gain, and risky when feeders are rearranged), trip-cause and duration features, extra weather and analog-day features, and blends with logistic regression or ExtraTrees (all within noise).
+- **Cut-off:** `trip_flag = trip_prob ≥ 0.135`. It maximises a smoothed F1 curve on out-of-fold predictions and was fixed before any test score. Probabilities are calibrated: mean prediction 0.052 against a 0.053 positive rate.
+- **Each late change was kept only after a month-grouped CV win against the shipped model:** Task B peer features −0.0054 MW; Task A categorical ids + station features + F12 split + XGBoost +0.0034 AUC, +0.0009 F1 (Jul–Oct +0.0016 AUC, +0.0017 F1).
+- **Forecast-error stress test (Task C):** 60 station-day cases planned on forecasts with 0/5/10/20% error and replayed against the truth. Cost per station-day for the final setting is 91 / 100 / 176 / 302, against 48 for a perfect-forecast oracle and 684 for shedding nothing. Our real station-level error is about 3–4%, closest to the 5% row, where the final setting is the best of the three shipped versions (100 vs 102 and 109). At 10%+ error a plain 8% margin is slightly better (169 vs 176).
+- **Tried and dropped:** categorical XGBoost for Task A (F1 dropped), an upper-quantile σ for Task C (lost the backtest grid),  `feeder_id` as a numeric Task B feature, CatBoost for Task B (worse and 10 min slower), trip-cause and duration features, extra weather and analog-day features, season re-weighting, and blends with logistic regression or ExtraTrees (all within noise).
 
 ## Shedding plan (Task C)
 For each station-day, a MILP is solved with scipy/HiGHS. It has:
@@ -38,4 +40,11 @@ For each station-day, a MILP is solved with scipy/HiGHS. It has:
 
 The search stops on a node limit (300 at prediction, 30 during tuning), not a wall-clock limit, so results don't change from machine to machine. At 300 nodes the median optimality gap on the test station-days is about 0.1%. A greedy plan serves as a fallback, and the cheaper of the two is kept.
 
-**Safety margin:** demand is planned at forecast × **1.04** plus a per-hour station buffer of **0.5 × σ(station, hour)**. Here σ is the spread of the station's summed out-of-fold forecast error in May–Oct, smoothed over 3 hours. Summing per station before taking σ keeps errors that hit every feeder at once (a day hotter than forecast). The two numbers were chosen together by grid search on 450 backtest cases: 30 days from Jun–Oct, 5 stations, and 3 supply draws each. Every plan was replayed with the official rules against *real* demand. On those same cases the buffer costs 175 per station-day, against 182 for a flat 4% margin. Supply for the backtest is synthetic: hourly supply/demand ratios taken from the test inputs, with no labels used. The F1 cut-off chosen on Jul–Oct rows alone (0.145) matched the global one, so the global 0.14 is kept.
+**Safety margin:** demand is planned at forecast × **1.04** plus **0.5 × σ(station, hour)**.
+- **How it was chosen:** grid search over the margin (2–10%) and a per-hour station buffer (0–1×σ). Each candidate was scored on 450 backtest cases (30 days from Jun–Oct, 5 stations, 3 supply draws each), replaying the official rules against real demand.
+- **σ estimate:** σ is the spread of the station's summed out-of-fold forecast error. It is measured on the station's clean feeders, scaled to the whole station when those feeders carry at least half its load, with feeders not yet commissioned counted as zero. That gives 69–126 days per hour. An earlier version required every feeder to be clean, which left 0–6 days for evening hours.
+- **Masked hours in the backtest:** when a feeder was shed or tripped, its demand is not observed. Those hours get the error the station's clean feeders showed that hour, or a historical actual/forecast ratio, never zero.
+- **Result:** with the improved forecasts, 4% + 0.5σ wins at 184.5 per station-day. The previous shipped setting (a plain 8% margin) scores 187.9 on the same cases, and neighbouring settings score 188–193, so the choice is not a lucky minimum. σ is about 1.2 MW per station.
+- **Supply caveat:** supply for the backtest is synthetic, built from hourly supply/demand ratios in the test inputs with no labels used.
+
+The F1 cut-off chosen on Jul–Oct rows alone (0.140) gives no better F1 there (0.2953 vs 0.2964 at the global cut-off), so the global 0.135 is kept.

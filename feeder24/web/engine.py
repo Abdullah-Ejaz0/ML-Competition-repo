@@ -23,7 +23,7 @@ from ..pipeline import ART, ROOT, plan_day, predict
 from ..planner import DAILY_LIMIT, RUN_LIMIT, replay_cost
 
 DB_PATH = ART / "control_room.sqlite"
-OUT_DIR = ROOT / "outputs" / "latest"
+OUT_DIR = ROOT / "outputs"          # one folder: the website writes the latest submissions here
 TRIP_HIGH, TRIP_CRIT = 0.35, 0.60
 SHORT_WARN, SHORT_CRIT = 0.10, 0.25
 
@@ -483,6 +483,7 @@ class Engine:
         }
 
     # ---------------------------------------------------------------- assistant
-    def ask(self, q: str, wid: int | None = None) -> dict:
-        from .assistant import answer
-        return answer(self, q, wid)
+    def ask(self, q: str, wid: int | None = None, history: list | None = None) -> dict:
+        """Gemini when GEMINI_API_KEY is set and reachable, otherwise the offline assistant (see gemini.py)."""
+        from .gemini import ask
+        return ask(self, q, wid, history)

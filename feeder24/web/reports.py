@@ -17,7 +17,7 @@ from fpdf import FPDF  # noqa: E402
 
 from ..pipeline import ROOT  # noqa: E402
 
-REPORT_DIR = ROOT / "outputs" / "reports"
+REPORT_DIR = ROOT / "outputs"     # reports sit next to the submission files
 INK, BLUE, AMBER, RED, GRID = "#1D2733", "#2457A6", "#C98A00", "#C0392B", "#D5DBE1"
 
 
