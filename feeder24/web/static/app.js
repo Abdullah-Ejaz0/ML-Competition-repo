@@ -5,7 +5,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const S = { status: null, lastRun: null, day: null, page: "overview", station: null, dayData: {}, alerts: null, health: null,
             sev: "all", wiTimer: null, chatInit: false,
-            ovStation: null, ovStView: "cards", ovTab: "network", ovAlertsOpen: false, stShowAll: false, stHidden: {}, ec: {} };
+            ovStation: null, ovStView: "cards", ovTab: "network", ovAlertsOpen: false, stShowAll: false, stHidden: {}, chartHidden: {}, ec: {} };
 const BLOCKS = ["00–06", "06–12", "12–18", "18–24"];
 const HOURS = [...Array(24).keys()];
 const fmt = (v, d = 1) => v == null ? "–" : Number(v).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -47,13 +47,117 @@ function layout(extra = {}) {
     xaxis: { ...axis }, yaxis: { ...axis },
   }, extra);
 }
+function attachDragScroll(track) {
+  track.addEventListener("wheel", e => {
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); track.scrollLeft += e.deltaY; }
+  }, { passive: false });
+  let down = false, moved = false, startX = 0, startLeft = 0;
+  track.addEventListener("pointerdown", e => {
+    if (e.button !== 0) return;
+    down = true; moved = false; startX = e.clientX; startLeft = track.scrollLeft;
+  });
+  window.addEventListener("pointermove", e => {
+    if (!down) return;
+    const dx = e.clientX - startX;
+    if (!moved && Math.abs(dx) > 4) { moved = true; track.classList.add("dragging"); }
+    if (moved) track.scrollLeft = startLeft - dx;
+  });
+  const end = () => {
+    if (!down) return;
+    down = false; track.classList.remove("dragging");
+    if (moved) setTimeout(() => { moved = false; }, 0);
+  };
+  window.addEventListener("pointerup", end);
+  window.addEventListener("pointercancel", end);
+  track.addEventListener("click", e => { if (moved) { e.preventDefault(); e.stopPropagation(); } }, true);
+}
+
+function traceSwatch(t, c) {
+  const isBar = t.type === "bar";
+  const col = (Array.isArray(t.marker?.color) ? c.blue : t.marker?.color) || t.line?.color || c.blue;
+  if (isBar) return `<i class="swatch" style="background:${col}"></i>`;
+  const isDash = Boolean(t.line?.dash && t.line.dash !== "solid");
+  return isDash
+    ? `<i class="swatch dash" style="color:${col}"></i>`
+    : `<i class="swatch line" style="background:${col}"></i>`;
+}
+
 function plot(id, data, lay = {}) {
   const el = document.getElementById(id);
   if (!el) return;
   const L = layout(lay);
   if (lay.xaxis) L.xaxis = { ...layout().xaxis, ...lay.xaxis };
   if (lay.yaxis) L.yaxis = { ...layout().yaxis, ...lay.yaxis };
-  Plotly.react(el, data, L, { responsive: true, displaylogo: false, modeBarButtonsToRemove: ["lasso2d", "select2d", "autoScale2d"] });
+
+  const useAutoBar = data.length > 1 && lay.showlegend !== false && data.every(t => t.name);
+  let bar = el.parentElement?.querySelector(`.auto-series-bar[data-for="${id}"]`);
+
+  if (!useAutoBar) {
+    if (bar) bar.remove();
+    Plotly.react(el, data, L, { responsive: true, displaylogo: false, modeBarButtonsToRemove: ["lasso2d", "select2d", "autoScale2d"] });
+    return;
+  }
+
+  L.showlegend = false;
+  if (!lay.margin) L.margin = { l: 48, r: 12, t: 12, b: 40 };
+
+  if (!S.chartHidden[id]) S.chartHidden[id] = {};
+  const hidden = S.chartHidden[id];
+  const c = C();
+
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.className = "series-bar auto-series-bar";
+    bar.dataset.for = id;
+    bar.setAttribute("role", "group");
+    bar.setAttribute("aria-label", "Toggle chart series");
+    el.parentElement.insertBefore(bar, el);
+  }
+  bar.hidden = el.hidden;
+
+  const draw = () => {
+    const traces = data.map(t => ({ ...t, visible: hidden[t.name] ? "legendonly" : true }));
+    Plotly.react(el, traces, L, { responsive: true, displaylogo: false, modeBarButtonsToRemove: ["lasso2d", "select2d", "autoScale2d"] });
+  };
+
+  const renderBar = () => {
+    const anyHidden = data.some(t => hidden[t.name]);
+    const btns = data.map(t => `<button type="button" class="series-btn" data-name="${esc(t.name)}" aria-pressed="${!hidden[t.name]}" title="Click to show or hide ${esc(t.name)}">
+      ${traceSwatch(t, c)}${esc(t.name)}
+    </button>`).join("");
+    bar.innerHTML = `<div class="series-slider">
+        <button type="button" class="series-nav" data-dir="-1" aria-label="Scroll options left">‹</button>
+        <div class="series-track">${btns}</div>
+        <button type="button" class="series-nav" data-dir="1" aria-label="Scroll options right">›</button>
+      </div>
+      ${anyHidden ? `<div class="series-bulk"><button type="button" data-bulk="all">Show all</button></div>` : ""}`;
+
+    const track = $(".series-track", bar);
+    const navs = $$(".series-nav", bar);
+    const syncNavs = () => {
+      const overflow = track.scrollWidth > track.clientWidth + 4;
+      navs.forEach(n => { n.hidden = !overflow; });
+    };
+    navs.forEach(n => n.onclick = () => track.scrollBy({ left: Number(n.dataset.dir) * 200, behavior: "smooth" }));
+    attachDragScroll(track);
+    requestAnimationFrame(syncNavs);
+
+    $$("button[data-name]", bar).forEach(btn => btn.onclick = () => {
+      const name = btn.dataset.name;
+      hidden[name] = !hidden[name];
+      renderBar();
+      draw();
+    });
+    const resetBtn = bar.querySelector('[data-bulk="all"]');
+    if (resetBtn) resetBtn.onclick = () => {
+      Object.keys(hidden).forEach(k => delete hidden[k]);
+      renderBar();
+      draw();
+    };
+  };
+
+  renderBar();
+  draw();
 }
 const heatScale = () => { const c = C(); return [[0, c.panel2], [0.25, "#F2D27A"], [0.55, "#E39A3B"], [1, c.red]]; };
 
@@ -148,6 +252,8 @@ function renderOvChart(d, tab) {
   ["network", "shed", "trip", "demand", "cost"].forEach(t => {
     const el = document.getElementById(`ch-${t}`);
     if (el) el.hidden = t !== tab;
+    const bar = document.querySelector(`.auto-series-bar[data-for="ch-${t}"]`);
+    if (bar) bar.hidden = t !== tab;
   });
 
   if (tab === "network") {
@@ -585,28 +691,7 @@ async function renderStation() {
     $$(".series-nav", bar).forEach(nav => nav.onclick = () => {
       track.scrollBy({ left: Number(nav.dataset.dir) * 220, behavior: "smooth" });
     });
-    track.addEventListener("wheel", e => {
-      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); track.scrollLeft += e.deltaY; }
-    }, { passive: false });
-    let dragDown = false, dragMoved = false, dragStartX = 0, dragStartLeft = 0;
-    track.addEventListener("pointerdown", e => {
-      if (e.button !== 0) return;
-      dragDown = true; dragMoved = false; dragStartX = e.clientX; dragStartLeft = track.scrollLeft;
-    });
-    window.addEventListener("pointermove", e => {
-      if (!dragDown) return;
-      const dx = e.clientX - dragStartX;
-      if (!dragMoved && Math.abs(dx) > 4) { dragMoved = true; track.classList.add("dragging"); }
-      if (dragMoved) track.scrollLeft = dragStartLeft - dx;
-    });
-    const endDrag = () => {
-      if (!dragDown) return;
-      dragDown = false; track.classList.remove("dragging");
-      if (dragMoved) setTimeout(() => { dragMoved = false; }, 0);
-    };
-    window.addEventListener("pointerup", endDrag);
-    window.addEventListener("pointercancel", endDrag);
-    track.addEventListener("click", e => { if (dragMoved) { e.preventDefault(); e.stopPropagation(); } }, true);
+    attachDragScroll(track);
 
     $$("button[data-key]", bar).forEach(btn => btn.onclick = () => {
       const k = btn.dataset.key;
