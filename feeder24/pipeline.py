@@ -153,7 +153,7 @@ def smoothed_f1_threshold(y, p):
 
 
 # ----------------------------------------------------------------------------------------------- task C
-def plan_day(fc, avail, w, crit, margin, buffer_mw, time_limit=120.0, node_limit=60):
+def plan_day(fc, avail, w, crit, margin, buffer_mw, time_limit=120.0, node_limit=300):
     """fc [n, 24] forecast for one station; best of MILP and greedy judged on the planning forecast."""
     p1 = plan_station(fc, avail, w, crit, margin, buffer_mw, time_limit, node_limit)
     p2 = greedy_station(fc, avail, w, crit, margin, buffer_mw)
