@@ -198,13 +198,18 @@ main { margin-left: var(--rail); padding: calc(var(--top) + 24px) 28px 48px; max
 .usage-key { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .usage-dot { width: 10px; height: 10px; border-radius: 3px; flex: none; }
 
-.series-bar { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; margin-bottom: 10px;
-  background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-md); }
-.series-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.series-row-top { justify-content: space-between; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
-.series-lbl { font-size: .74rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); min-width: 52px; }
-.series-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1; }
-.series-btn { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+.series-bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; margin-bottom: 10px;
+  background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-md); min-width: 0; }
+.series-fixed { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.series-sep { width: 1px; height: 22px; background: var(--line); flex: none; }
+.series-slider { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; }
+.series-track { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; overflow-x: auto; scroll-behavior: smooth;
+  scrollbar-width: none; padding: 2px 0; }
+.series-track::-webkit-scrollbar { display: none; }
+.series-nav { width: 26px; height: 26px; flex: none; border-radius: 50%; border: 1px solid var(--line); background: var(--panel);
+  color: var(--muted); font: 700 .9rem var(--body); display: grid; place-items: center; cursor: pointer; line-height: 1; }
+.series-nav:hover { border-color: var(--blue); color: var(--blue); }
+.series-btn { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; flex: none; white-space: nowrap;
   background: var(--panel); border: 1.5px solid var(--line); color: var(--ink); font: 600 .8rem var(--display);
   font-variant-numeric: tabular-nums; cursor: pointer; transition: all .14s ease; }
 .series-btn:hover { border-color: var(--blue); transform: translateY(-1px); }
@@ -213,9 +218,9 @@ main { margin-left: var(--rail); padding: calc(var(--top) + 24px) 28px 48px; max
 .series-btn .swatch.line { width: 14px; height: 3px; border-radius: 2px; }
 .series-btn .swatch.dash { width: 14px; height: 0; border-top: 2px dashed currentColor; background: none !important; }
 .series-btn .mwh { font-family: var(--body); font-weight: 400; font-size: .73rem; color: var(--muted); }
-.series-bulk { display: inline-flex; gap: 6px; flex: none; }
-.series-bulk button { padding: 4px 10px; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--panel);
-  color: var(--muted); font: 500 .76rem var(--body); cursor: pointer; }
+.series-bulk { display: inline-flex; gap: 5px; flex: none; }
+.series-bulk button { padding: 4px 9px; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--panel);
+  color: var(--muted); font: 500 .75rem var(--body); cursor: pointer; white-space: nowrap; }
 .series-bulk button:hover { color: var(--blue); border-color: var(--blue); }
 
 /* ---------- KPI band ---------- */

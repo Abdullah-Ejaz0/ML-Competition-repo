@@ -570,14 +570,23 @@ async function renderStation() {
       <i class="swatch" style="background:${f.color}"></i>${esc(f.label)}<span class="mwh">${fmt(f.mwh, 0)} MWh</span>
     </button>`).join("");
 
-    bar.innerHTML = `<div class="series-row series-row-top">
-        <div class="series-group"><span class="series-lbl">Lines</span>${lineBtns}</div>
-        <div class="series-bulk"><button type="button" data-bulk="all">Show all</button><button type="button" data-bulk="feeders-off">Hide feeders</button></div>
+    bar.innerHTML = `<div class="series-fixed">${lineBtns}</div>
+      <span class="series-sep" aria-hidden="true"></span>
+      <div class="series-slider">
+        <button type="button" class="series-nav" data-dir="-1" aria-label="Scroll feeders left">‹</button>
+        <div class="series-track">${feederBtns}</div>
+        <button type="button" class="series-nav" data-dir="1" aria-label="Scroll feeders right">›</button>
       </div>
-      <div class="series-row">
-        <span class="series-lbl">Feeders</span>
-        <div class="series-group">${feederBtns}</div>
-      </div>`;
+      <span class="series-sep" aria-hidden="true"></span>
+      <div class="series-bulk"><button type="button" data-bulk="all">All</button><button type="button" data-bulk="feeders-off">Hide feeders</button></div>`;
+
+    const track = $(".series-track", bar);
+    $$(".series-nav", bar).forEach(nav => nav.onclick = () => {
+      track.scrollBy({ left: Number(nav.dataset.dir) * 220, behavior: "smooth" });
+    });
+    track.addEventListener("wheel", e => {
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); track.scrollLeft += e.deltaY; }
+    }, { passive: false });
 
     $$("button[data-key]", bar).forEach(btn => btn.onclick = () => {
       const k = btn.dataset.key;
