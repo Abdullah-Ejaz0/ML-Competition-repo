@@ -225,6 +225,42 @@ main { margin-left: var(--rail); padding: calc(var(--top) + 24px) 28px 48px; max
   color: var(--muted); font: 500 .75rem var(--body); cursor: pointer; white-space: nowrap; }
 .series-bulk button:hover { color: var(--blue); border-color: var(--blue); }
 
+/* ---------- switching plan: clean 24-hour Gantt timeline ---------- */
+.sw-key-on { background: var(--green-soft); border: 1px solid var(--green); }
+.sw-key-off { background: var(--red); }
+.sw-key-crit { background: var(--blue-soft); border: 1px solid var(--blue); }
+
+.sw-plan { overflow-x: auto; padding-bottom: 4px; }
+.sw-grid { min-width: 720px; display: flex; flex-direction: column; gap: 6px; }
+.sw-row { display: grid; grid-template-columns: 112px minmax(0, 1fr) 82px; align-items: center; gap: 12px; }
+.sw-row-head { padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.sw-row-foot { padding-top: 8px; margin-top: 4px; border-top: 1px solid var(--line); }
+.sw-label { display: flex; align-items: center; gap: 6px; font-family: var(--display); font-weight: 600; font-size: .92rem; white-space: nowrap; }
+.sw-label .sw-cat { font-family: var(--body); font-weight: 400; font-size: .72rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.sw-hours { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); font-family: var(--display); font-size: .74rem; color: var(--muted); text-align: center; }
+.sw-track { position: relative; height: 30px; border-radius: 6px; background: var(--green-soft); border: 1px solid color-mix(in srgb, var(--green) 22%, transparent);
+  display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); overflow: hidden; }
+.sw-track.crit { background: var(--blue-soft); border-color: color-mix(in srgb, var(--blue) 28%, transparent); }
+.sw-tick { border-right: 1px solid color-mix(in srgb, var(--ink) 6%, transparent); height: 100%; }
+.sw-tick:nth-child(6n) { border-right-color: color-mix(in srgb, var(--ink) 16%, transparent); }
+.sw-tick:last-child { border-right: 0; }
+.sw-block { position: absolute; top: 3px; bottom: 3px; border-radius: 4px; background: var(--red); color: #fff;
+  display: flex; align-items: center; justify-content: center; font: 600 .72rem var(--display); font-variant-numeric: tabular-nums;
+  letter-spacing: .01em; box-shadow: 0 1px 3px rgba(0, 0, 0, .14); cursor: default; overflow: hidden; white-space: nowrap; padding: 0 3px;
+  transition: filter .12s ease, transform .12s ease; }
+.sw-block:hover { filter: brightness(1.08); transform: scaleY(1.06); z-index: 2; }
+.sw-prot-note { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: .75rem; font-weight: 600;
+  color: var(--blue); pointer-events: none; letter-spacing: .02em; }
+.sw-total { text-align: right; font-family: var(--display); font-variant-numeric: tabular-nums; font-size: .8rem; font-weight: 600; white-space: nowrap; }
+.sw-total.off { color: var(--red); }
+.sw-total.on { color: var(--green); }
+.sw-total.crit { color: var(--blue); }
+.sw-foot-counts { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 2px; text-align: center;
+  font-family: var(--display); font-size: .74rem; font-variant-numeric: tabular-nums; }
+.sw-cnt { padding: 2px 0; border-radius: 4px; color: var(--muted); }
+.sw-cnt.hot { background: var(--red-soft); color: var(--red); font-weight: 700; }
+.sw-cnt.warm { background: var(--amber-soft); color: var(--amber); font-weight: 600; }
+
 /* ---------- KPI band ---------- */
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin: 0 0 18px; background: var(--panel);
   border: 1px solid var(--line); border-radius: var(--r-md); }

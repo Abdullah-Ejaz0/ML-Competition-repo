@@ -151,7 +151,20 @@
         <div class="series-bar" id="st-series-bar" role="group" aria-label="Toggle chart series"></div>
         <div class="chart" id="ch-st-load"></div>
       </figure>
-      <figure class="panel span-2"><figcaption><h2>Switching plan</h2><p>Dark cells are hours the feeder is switched off. Critical feeders are marked ★ and are never shed.</p></figcaption><div class="chart" id="ch-st-plan"></div></figure>
+      <figure class="panel span-2">
+        <figcaption class="st-load-head">
+          <div>
+            <h2>Switching plan</h2>
+            <p>24-hour feeder schedule. Highlighted blocks show planned switch-off windows; critical feeders (★) are always protected.</p>
+          </div>
+          <div class="usage-legend" aria-label="Switching plan key">
+            <span class="usage-key"><i class="usage-dot sw-key-on"></i>Powered ON</span>
+            <span class="usage-key"><i class="usage-dot sw-key-off"></i>Switched OFF</span>
+            <span class="usage-key"><i class="usage-dot sw-key-crit"></i>Protected (★)</span>
+          </div>
+        </figcaption>
+        <div class="sw-plan" id="ch-st-plan"></div>
+      </figure>
       <figure class="panel"><figcaption><h2>Headroom</h2><p>Spare supply after the plan (MW). Below zero the station breaker opens.</p></figcaption><div class="chart" id="ch-st-head"></div></figure>
       <figure class="panel"><figcaption><h2>Trip risk</h2><p>Per feeder and block; ⚑ marks blocks above the trip cut-off.</p></figcaption><div class="chart" id="ch-st-trip"></div></figure>
     </div>
