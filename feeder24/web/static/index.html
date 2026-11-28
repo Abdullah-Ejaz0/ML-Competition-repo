@@ -194,8 +194,10 @@
         <option value="open">Open</option><option value="acknowledged">Acknowledged</option><option value="resolved">Resolved</option><option value="all">All statuses</option>
       </select>
       <label class="check"><input type="checkbox" id="al-day" checked> Selected day only</label>
+      <span class="al-count muted" id="al-count"></span>
     </div>
     <ol class="alert-list" id="alert-list"></ol>
+    <nav class="pager" id="al-pager" aria-label="Alerts pages" hidden></nav>
   </section>
 
   <!-- WHAT-IF -->
@@ -271,22 +273,37 @@
   <section class="page" id="page-reports" hidden>
     <div class="page-head">
       <h1>Reports</h1>
-      <p class="lede">A daily PDF and an Excel workbook are written automatically after every run.</p>
+      <p class="lede">A daily PDF summary and Excel workbook are prepared automatically after every update.</p>
     </div>
-    <div class="grid g-2">
-      <div class="panel">
-        <h2>Download</h2>
-        <ul class="downloads">
-          <li><a class="btn" id="dl-pdf" href="#">Daily report (PDF)</a><span id="dl-pdf-day"></span></li>
-          <li><a class="btn ghost" href="/api/report/workbook.xlsx">All results (Excel)</a><span>Forecast, risk, plan, alerts and checks for every day</span></li>
-          <li><a class="btn ghost" href="/api/submission/a.csv">submission_a.csv</a><span>Trip risk</span></li>
-          <li><a class="btn ghost" href="/api/submission/b.csv">submission_b.csv</a><span>Demand forecast</span></li>
-          <li><a class="btn ghost" href="/api/submission/c.csv">submission_c.csv</a><span>Shedding plan</span></li>
-        </ul>
-        <h2 class="mt">Generated files</h2>
-        <table class="tbl" id="rep-table"></table>
+    <div class="reports-layout">
+      <div class="reports-left">
+        <div class="panel">
+          <h2>Download</h2>
+          <p class="muted">Save the daily PDF report, full Excel workbook, or raw CSV files.</p>
+          <ul class="downloads">
+            <li><a class="btn" id="dl-pdf" href="#">Daily report (PDF)</a><span id="dl-pdf-day"></span></li>
+            <li><a class="btn ghost" href="/api/report/workbook.xlsx">All results (Excel)</a><span>Forecast, risk, plan, alerts and checks for every day</span></li>
+            <li><a class="btn ghost" href="/api/submission/a.csv">submission_a.csv</a><span>Trip risk</span></li>
+            <li><a class="btn ghost" href="/api/submission/b.csv">submission_b.csv</a><span>Demand forecast</span></li>
+            <li><a class="btn ghost" href="/api/submission/c.csv">submission_c.csv</a><span>Shedding plan</span></li>
+          </ul>
+        </div>
+        <div class="panel table-wrap">
+          <h2>Generated files</h2>
+          <p class="muted">Saved automatically on the server after each run.</p>
+          <table class="tbl" id="rep-table"></table>
+        </div>
       </div>
-      <div class="panel pdf-preview"><h2>Preview</h2><iframe id="pdf-frame" title="Daily report preview"></iframe></div>
+      <div class="panel pdf-preview">
+        <div class="st-load-head">
+          <div>
+            <h2>Daily report preview</h2>
+            <p class="muted" id="pdf-preview-sub">Live preview for the selected day.</p>
+          </div>
+          <a class="btn small ghost" id="pdf-open-tab" href="#" target="_blank" rel="noopener">Open in new tab ↗</a>
+        </div>
+        <iframe id="pdf-frame" title="Daily report preview"></iframe>
+      </div>
     </div>
   </section>
 
@@ -294,16 +311,21 @@
   <section class="page" id="page-health" hidden>
     <div class="page-head">
       <h1>System health</h1>
-      <p class="lede" id="hl-lede">Models, data, drift, predictions and the automatic pipeline are checked on every run.</p>
+      <p class="lede" id="hl-lede">Checks prediction accuracy, meter data quality, unusual pattern changes, and automatic updates.</p>
     </div>
     <div class="areas" id="hl-areas"></div>
     <div class="grid g-2">
-      <figure class="panel"><figcaption><h2>Accuracy: training fit, cross-validation, unseen months</h2><p>Demand RMSE (MW, lower is better) and trip AUC (higher is better).</p></figcaption><div class="chart" id="ch-hl-acc"></div></figure>
-      <figure class="panel"><figcaption><h2>Drift against training data</h2><p>Population stability index. Above 0.10 watch, above 0.25 retrain.</p></figcaption><div class="chart" id="ch-hl-drift"></div></figure>
-      <figure class="panel"><figcaption><h2>Raw-data problems fixed per day</h2><p>Meter readings corrected or ignored before forecasting.</p></figcaption><div class="chart" id="ch-hl-dq"></div></figure>
-      <figure class="panel"><figcaption><h2>Automatic runs</h2><p>Run time and open alerts for each run.</p></figcaption><div class="chart" id="ch-hl-runs"></div></figure>
+      <figure class="panel"><figcaption><h2>How accurate are the predictions?</h2><p>Demand error in MW (lower is better) and trip-warning accuracy out of 1.0 (higher is better).</p></figcaption><div class="chart" id="ch-hl-acc"></div></figure>
+      <figure class="panel"><figcaption><h2>Has recent data changed?</h2><p>Measures if recent weather or load behaves differently than usual. Green = normal, amber = watch, red = needs update.</p></figcaption><div class="chart" id="ch-hl-drift"></div></figure>
+      <figure class="panel"><figcaption><h2>Meter issues fixed automatically</h2><p>Faulty, stuck, or missing meter readings cleaned up before making each day's plan.</p></figcaption><div class="chart" id="ch-hl-dq"></div></figure>
+      <figure class="panel"><figcaption><h2>Recent automatic updates</h2><p>How many seconds each update took and how many alerts remained open.</p></figcaption><div class="chart" id="ch-hl-runs"></div></figure>
     </div>
-    <div class="panel table-wrap"><h2>All checks</h2><table class="tbl" id="hl-table"></table></div>
+    <div class="panel table-wrap">
+      <div class="st-load-head">
+        <div><h2>Detailed check log</h2><p class="muted">Individual automatic checks run on the latest data.</p></div>
+      </div>
+      <table class="tbl" id="hl-table"></table>
+    </div>
   </section>
 </main>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>

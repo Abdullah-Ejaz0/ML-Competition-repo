@@ -4,7 +4,7 @@
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const S = { status: null, lastRun: null, day: null, page: "overview", station: null, dayData: {}, alerts: null, health: null,
-            sev: "all", wiTimer: null, chatInit: false,
+            sev: "all", alPage: 1, wiTimer: null, chatInit: false,
             ovStation: null, ovStView: "cards", ovTab: "network", ovAlertsOpen: false, stShowAll: false, stHidden: {}, chartHidden: {}, ec: {} };
 const BLOCKS = ["00–06", "06–12", "12–18", "18–24"];
 const HOURS = [...Array(24).keys()];
@@ -834,8 +834,10 @@ async function renderAlerts() {
   const sev = $("#al-sev");
   if (!sev.children.length) {
     sev.innerHTML = ["all", "critical", "warning", "info"].map(s => `<button type="button" data-s="${s}" aria-pressed="${s === S.sev}">${s === "all" ? "All" : s[0].toUpperCase() + s.slice(1)}</button>`).join("");
-    $$("button", sev).forEach(b => b.onclick = () => { S.sev = b.dataset.s; $$("button", sev).forEach(x => x.setAttribute("aria-pressed", x === b)); drawList(); });
-    catSel.onchange = drawList; $("#al-status").onchange = drawList; $("#al-day").onchange = drawList;
+    $$("button", sev).forEach(b => b.onclick = () => { S.sev = b.dataset.s; S.alPage = 1; $$("button", sev).forEach(x => x.setAttribute("aria-pressed", x === b)); drawList(); });
+    catSel.onchange = () => { S.alPage = 1; drawList(); };
+    $("#al-status").onchange = () => { S.alPage = 1; drawList(); };
+    $("#al-day").onchange = () => { S.alPage = 1; drawList(); };
   }
   const open = A.filter(a => a.status === "open" && a.date);
   const dates = S.status.days.map(d => d.date);
@@ -848,13 +850,28 @@ async function renderAlerts() {
   drawList();
 }
 function drawList() {
+  const PER_PAGE = 10;
   const day = S.status.days.find(d => d.window === S.day)?.date;
   const st = $("#al-status").value, cat = $("#al-cat").value, only = $("#al-day").checked;
   const rows = S.alerts.filter(a => (S.sev === "all" || a.severity === S.sev) && (cat === "all" || a.category === cat)
     && (st === "all" || a.status === st) && (!only || !a.date || a.date === day));
   const list = $("#alert-list");
-  if (!rows.length) { list.innerHTML = `<li class="empty">No alerts match these filters. Change the filters or pick another day.</li>`; return; }
-  list.innerHTML = rows.slice(0, 200).map(a => `<li class="alert" data-sev="${a.severity}" data-status="${a.status}">
+  const pager = $("#al-pager");
+  const countEl = $("#al-count");
+  if (!rows.length) {
+    countEl.textContent = "0 alerts";
+    pager.hidden = true;
+    list.innerHTML = `<li class="empty">No alerts match these filters. Change the filters or pick another day.</li>`;
+    return;
+  }
+  const totalPages = Math.max(1, Math.ceil(rows.length / PER_PAGE));
+  if (S.alPage > totalPages) S.alPage = totalPages;
+  if (S.alPage < 1) S.alPage = 1;
+  const start = (S.alPage - 1) * PER_PAGE;
+  const pageRows = rows.slice(start, start + PER_PAGE);
+  countEl.textContent = `Showing ${start + 1}–${start + pageRows.length} of ${rows.length}`;
+
+  list.innerHTML = pageRows.map(a => `<li class="alert" data-sev="${a.severity}" data-status="${a.status}">
     <span class="bar" aria-hidden="true"></span>
     <div class="body"><h3>${esc(a.title)}</h3><p>${esc(a.detail)}</p>
       <div class="meta"><span class="tag ${a.severity}">${a.severity}</span><span>${esc(a.category)}</span>${a.date ? `<span>${a.date}</span>` : ""}
@@ -866,6 +883,26 @@ function drawList() {
     S.alerts.find(a => a.id === b.dataset.id).status = b.dataset.to;
     toast(b.dataset.to === "resolved" ? "Alert resolved" : b.dataset.to === "acknowledged" ? "Alert acknowledged" : "Alert reopened");
     drawList(); poll();
+  });
+
+  if (totalPages <= 1) { pager.hidden = true; return; }
+  pager.hidden = false;
+  const nums = [];
+  for (let p = 1; p <= totalPages; p++) {
+    if (p === 1 || p === totalPages || Math.abs(p - S.alPage) <= 1) nums.push(p);
+    else if (nums[nums.length - 1] !== "…") nums.push("…");
+  }
+  pager.innerHTML = `<span class="pager-info">Page ${S.alPage} of ${totalPages} (${rows.length} alerts)</span>
+    <div class="pager-btns">
+      <button type="button" class="pager-btn" data-p="${S.alPage - 1}" ${S.alPage === 1 ? "disabled" : ""}>‹ Prev</button>
+      ${nums.map(p => p === "…" ? `<span class="pager-dots">…</span>`
+        : `<button type="button" class="pager-btn" data-p="${p}" ${p === S.alPage ? 'aria-current="page"' : ""}>${p}</button>`).join("")}
+      <button type="button" class="pager-btn" data-p="${S.alPage + 1}" ${S.alPage === totalPages ? "disabled" : ""}>Next ›</button>
+    </div>`;
+  $$("button[data-p]", pager).forEach(b => b.onclick = () => {
+    S.alPage = Number(b.dataset.p);
+    drawList();
+    $("#page-alerts .filters").scrollIntoView({ behavior: "smooth", block: "nearest" });
   });
 }
 
@@ -1044,10 +1081,16 @@ async function ask(q) {
 
 /* ------------------------------------------------------------------ reports */
 async function renderReports() {
-  $("#dl-pdf").href = `/api/report/day/${S.day}.pdf`;
+  const inlineUrl = `/api/report/day/${S.day}.pdf`;
+  $("#dl-pdf").href = `${inlineUrl}?download=1`;
   $("#dl-pdf-day").textContent = dayLabel();
+  $("#pdf-preview-sub").textContent = `Showing report for ${dayLabel()}`;
+  $("#pdf-open-tab").href = inlineUrl;
   const frame = $("#pdf-frame");
-  if (window.matchMedia("(min-width: 901px)").matches && frame.dataset.day != S.day) { frame.src = `/api/report/day/${S.day}.pdf`; frame.dataset.day = S.day; }
+  if (window.matchMedia("(min-width: 901px)").matches && frame.dataset.day != S.day) {
+    frame.src = inlineUrl;
+    frame.dataset.day = S.day;
+  }
   const reps = await api("/api/reports");
   $("#rep-table").innerHTML = `<thead><tr><th>File</th><th>Type</th><th class="num">Size</th><th>Created</th></tr></thead><tbody>`
     + (reps.length ? reps.map(r => `<tr><td><a href="/reports/${encodeURIComponent(r.name)}">${esc(r.name)}</a></td><td>${r.kind.toUpperCase()}</td><td class="num">${r.size_kb} KB</td><td>${r.created}</td></tr>`).join("")
@@ -1058,34 +1101,44 @@ async function renderReports() {
 async function renderHealth() {
   if (!S.health) S.health = await api("/api/health");
   const h = S.health; const c = C(); const m = h.metrics;
-  const word = { healthy: "All checks pass.", attention: "Some checks need attention.", failing: "Some checks are failing." }[h.overall];
-  $("#hl-lede").textContent = `${word} Last checked ${h.checked}. Problems are also raised as alerts.`;
-  const areaText = { Model: "Accuracy against baselines and unseen months", Data: "Completeness and meter faults in the inputs",
-    Drift: "Inputs and outputs compared with training", Predictions: "Every row valid and within physical limits", Pipeline: "Automatic run finished on time" };
-  $("#hl-areas").innerHTML = Object.entries(h.areas).map(([a, s]) => `<div class="area" data-s="${s}"><h3>${a} <span class="tag ${s}">${{ pass: "OK", warn: "Check", fail: "Failing" }[s]}</span></h3><p>${areaText[a] || ""}</p></div>`).join("");
+  const word = { healthy: "Everything looks healthy.", attention: "A few items need a closer look.", failing: "Some checks need immediate attention." }[h.overall];
+  $("#hl-lede").textContent = `${word} Last checked ${h.checked}. Any issues also appear on the Alerts page.`;
+  const areaMeta = {
+    Model: { title: "Prediction accuracy", desc: "How closely forecasts match real demand and trips" },
+    Data: { title: "Meter data quality", desc: "Checks for missing, stuck, or faulty meter readings" },
+    Drift: { title: "Pattern changes", desc: "Detects unusual shifts in weather or power usage" },
+    Predictions: { title: "Safety checks", desc: "Confirms every forecast and plan stays realistic" },
+    Pipeline: { title: "Automatic updates", desc: "Confirms scheduled runs finished on time" },
+  };
+  $("#hl-areas").innerHTML = Object.entries(h.areas).map(([a, s]) => {
+    const info = areaMeta[a] || { title: a, desc: "" };
+    return `<div class="area" data-s="${s}"><h3>${info.title} <span class="tag ${s}">${{ pass: "Good", warn: "Watch", fail: "Needs fix" }[s]}</span></h3><p>${info.desc}</p></div>`;
+  }).join("");
   const f = m.fit || {};
   plot("ch-hl-acc", [
-    { type: "bar", name: "Training fit", x: ["Demand RMSE (MW)", "Trip AUC"], y: [f.b_train_rmse, f.a_train_auc], marker: { color: c.muted } },
-    { type: "bar", name: "Cross-validation", x: ["Demand RMSE (MW)", "Trip AUC"], y: [f.b_cv_rmse ?? m.b_cv?.rmse, f.a_cv_auc ?? m.a_cv?.auc], marker: { color: c.blue } },
-    { type: "bar", name: "Unseen months", x: ["Demand RMSE (MW)", "Trip AUC"], y: [f.b_forward_rmse, f.a_forward_auc], marker: { color: c.green } },
-    { type: "bar", name: "Baseline", x: ["Demand RMSE (MW)", "Trip AUC"], y: [f.b_forward_baseline_rmse ?? m.baseline, m.a_cv?.auc_feeder_block_rate_baseline], marker: { color: c.amber } },
+    { type: "bar", name: "Past data", x: ["Demand error (MW, lower is better)", "Trip accuracy (out of 1.0)"], y: [f.b_train_rmse, f.a_train_auc], marker: { color: c.muted } },
+    { type: "bar", name: "Test checks", x: ["Demand error (MW, lower is better)", "Trip accuracy (out of 1.0)"], y: [f.b_cv_rmse ?? m.b_cv?.rmse, f.a_cv_auc ?? m.a_cv?.auc], marker: { color: c.blue } },
+    { type: "bar", name: "New months", x: ["Demand error (MW, lower is better)", "Trip accuracy (out of 1.0)"], y: [f.b_forward_rmse, f.a_forward_auc], marker: { color: c.green } },
+    { type: "bar", name: "Simple guess", x: ["Demand error (MW, lower is better)", "Trip accuracy (out of 1.0)"], y: [f.b_forward_baseline_rmse ?? m.baseline, m.a_cv?.auc_feeder_block_rate_baseline], marker: { color: c.amber } },
   ], { barmode: "group", hovermode: "closest", yaxis: { rangemode: "tozero" } });
-  const dk = Object.keys(h.drift), dv = Object.values(h.drift);
+  const driftLabels = { demand: "Power demand", trip_prob: "Trip risk", temp: "Temperature", humidity: "Humidity" };
+  const dk = Object.keys(h.drift).map(k => driftLabels[k] || k), dv = Object.values(h.drift);
   plot("ch-hl-drift", [{ type: "bar", orientation: "h", y: dk, x: dv, marker: { color: dv.map(v => v == null ? c.line : v >= 0.25 ? c.red : v >= 0.1 ? c.amber : c.green) },
-    hovertemplate: "%{y}: %{x:.3f}<extra></extra>" }],
-    { hovermode: "closest", margin: { l: 150, r: 12, t: 4, b: 30 }, yaxis: { autorange: "reversed" },
-      xaxis: { range: [0, Math.max(0.3, ...dv.filter(v => v != null)) * 1.1] },
+    hovertemplate: "%{y}: %{x:.2f} shift score<extra></extra>" }],
+    { hovermode: "closest", margin: { l: 130, r: 12, t: 8, b: 30 }, yaxis: { autorange: "reversed" },
+      xaxis: { title: { text: "Change score (lower = more normal)" }, range: [0, Math.max(0.3, ...dv.filter(v => v != null)) * 1.1] },
       shapes: [0.1, 0.25].map((x, i) => ({ type: "line", x0: x, x1: x, yref: "paper", y0: 0, y1: 1, line: { color: i ? c.red : c.amber, dash: "dot", width: 1.5 } })) });
   const dq = h.data_quality; const lab = dq.map(r => h.dates[r.window_id] ?? r.window_id);
-  plot("ch-hl-dq", [["frozen", "Frozen meter readings", c.blue], ["missing", "Missing hours", c.muted], ["kw", "Readings in kW", c.amber], ["spike", "Impossible spikes", c.red], ["duplicates", "Duplicate rows", c.green]]
-    .map(([k, n, col]) => ({ type: "bar", name: n, x: lab, y: dq.map(r => r[k]), marker: { color: col } })), { barmode: "stack" });
+  plot("ch-hl-dq", [["frozen", "Stuck meter readings", c.blue], ["missing", "Missing hours", c.muted], ["kw", "Wrong unit (kW vs MW)", c.amber], ["spike", "Impossible spikes", c.red], ["duplicates", "Duplicate entries", c.green]]
+    .map(([k, n, col]) => ({ type: "bar", name: n, x: lab, y: dq.map(r => r[k]), marker: { color: col } })), { barmode: "stack", yaxis: { title: { text: "Readings fixed" } } });
   const runs = h.runs;
   plot("ch-hl-runs", [
-    { x: runs.map(r => r.ts.slice(5, 16)), y: runs.map(r => r.runtime), name: "Run time (s)", type: "bar", marker: { color: runs.map(r => r.ok ? c.blue : c.red) } },
+    { x: runs.map(r => r.ts.slice(5, 16)), y: runs.map(r => r.runtime), name: "Update time (s)", type: "bar", marker: { color: runs.map(r => r.ok ? c.blue : c.red) } },
     { x: runs.map(r => r.ts.slice(5, 16)), y: runs.map(r => r.open_alerts), name: "Open alerts", yaxis: "y2", line: { color: c.amber, width: 2 }, mode: "lines+markers" },
   ], { yaxis: { title: { text: "Seconds" } }, yaxis2: { overlaying: "y", side: "right", showgrid: false, tickfont: { color: c.muted }, title: { text: "Alerts", font: { color: c.muted } } }, xaxis: { type: "category" } });
+  const statusWord = { pass: "Good", warn: "Watch", fail: "Needs fix" };
   $("#hl-table").innerHTML = `<thead><tr><th>Area</th><th>Check</th><th>Status</th><th>Detail</th></tr></thead><tbody>`
-    + h.checks.map(x => `<tr><td>${x.area}</td><td>${esc(x.name)}</td><td><span class="tag ${x.status}">${x.status}</span></td><td>${esc(x.detail)}</td></tr>`).join("") + "</tbody>";
+    + h.checks.map(x => `<tr><td>${esc((areaMeta[x.area]?.title) || x.area)}</td><td>${esc(x.name)}</td><td><span class="tag ${x.status}">${statusWord[x.status] || x.status}</span></td><td>${esc(x.detail)}</td></tr>`).join("") + "</tbody>";
 }
 
 poll();
