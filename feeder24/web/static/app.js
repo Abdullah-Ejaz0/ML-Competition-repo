@@ -936,70 +936,76 @@ async function runWI() {
     { x: HOURS, y: s.load, name: "Load after new plan", fill: "tozeroy", fillcolor: c.blueSoft, line: { color: c.blue, width: 2, shape: "hv" } },
     { x: HOURS, y: s.demand, name: "Scenario demand", line: { color: c.ink, width: 1.5, dash: "dash", shape: "hv" } },
   ], { xaxis: { dtick: 2, title: { text: "Hour" } }, yaxis: { title: { text: "MW" } } });
-  // Clean 24-hour Diff Timeline for "How the switching plan changes"
+  // Clean, zero-scroll expandable Feeder Diff List for "How the switching plan changes"
   const z = b.plan.map((row, i) => row.map((v, h) => v && s.plan[i][h] ? 3 : s.plan[i][h] ? 2 : v ? 1 : 0));
   const counts = [0, 0, 0, 0];
   z.forEach(row => row.forEach(v => { counts[v]++; }));
 
   $("#wi-plan-legend").innerHTML = [
-    ["sw-key-wi-add", `Newly off (+${counts[2]}h)`],
+    ["sw-key-wi-add", `Added off (+${counts[2]}h)`],
     ["sw-key-wi-rem", `Restored ON (-${counts[1]}h)`],
-    ["sw-key-wi-same", `Still off (${counts[3]}h)`],
-    ["sw-key-wi-on", `Stays ON`],
+    ["sw-key-wi-same", `Unchanged off (${counts[3]}h)`],
   ].map(([cls, txt]) => `<span class="usage-key"><i class="usage-dot ${cls}"></i>${txt}</span>`).join("");
 
-  const headHours = HOURS.map(h => `<span class="sw-hr-cell${h % 6 === 0 ? " q" : ""}">${String(h).padStart(2, "0")}</span>`).join("");
-  const guideCols = HOURS.map(() => `<i></i>`).join("");
-  const stateInfo = {
-    0: { cls: "wi-on", word: "Stays ON" },
-    1: { cls: "wi-rem", word: "Restored ON (no longer shed)" },
-    2: { cls: "wi-add", word: "Newly switched OFF in scenario" },
-    3: { cls: "wi-same", word: "Switched OFF in both plans" },
+  const spansOf = (row, code) => {
+    const out = []; let h = 0;
+    while (h < 24) {
+      if (row[h] === code) { const a = h; while (h < 24 && row[h] === code) h++; out.push(`${String(a).padStart(2, "0")}:00–${String(h).padStart(2, "0")}:00`); }
+      else h++;
+    }
+    return out;
   };
 
-  const rowsHtml = r.feeders.map((f, i) => {
+  const items = r.feeders.map((f, i) => {
     const row = z[i];
-    const isFailed = f === r.failed;
     const baseOff = b.plan[i].reduce((a, v) => a + v, 0);
     const scenOff = s.plan[i].reduce((a, v) => a + v, 0);
-    const delta = scenOff - baseOff;
+    const addH = row.filter(v => v === 2).length;
+    const remH = row.filter(v => v === 1).length;
+    return { f, i, row, isFailed: f === r.failed, baseOff, scenOff, delta: scenOff - baseOff, changed: addH + remH };
+  }).sort((a, b2) => (b2.isFailed - a.isFailed) || (b2.changed - a.changed) || (b2.delta - a.delta));
 
-    const segs = [];
-    let h = 0;
-    while (h < 24) {
-      const code = row[h];
-      const start = h;
-      while (h < 24 && row[h] === code) h++;
-      const span = h - start;
-      const range = `${String(start).padStart(2, "0")}:00–${String(h).padStart(2, "0")}:00`;
-      const info = stateInfo[code];
-      let text = "";
-      if (code === 2) text = span >= 2 ? `+${String(start).padStart(2, "0")}–${String(h).padStart(2, "0")}` : "+off";
-      else if (code === 1) text = span >= 2 ? `✓ ${span}h` : "✓";
-      else if (code === 3) text = span >= 2 ? `${String(start).padStart(2, "0")}–${String(h).padStart(2, "0")}` : `${String(start).padStart(2, "0")}h`;
-      segs.push(`<div class="sw-seg ${info.cls}" style="grid-column:span ${span}" title="${esc(f)} · ${range} (${span}h): ${info.word}">${text}</div>`);
-    }
+  const codeCls = { 0: "", 1: "rem", 2: "add", 3: "same" };
+  const codeWord = { 0: "Stays ON", 1: "Restored ON", 2: "Newly OFF", 3: "Still OFF" };
 
-    const totalCls = isFailed ? "off" : delta > 0 ? "off" : delta < 0 ? "on" : "muted";
-    const totalTxt = isFailed ? "Failed" : delta > 0 ? `+${delta}h off` : delta < 0 ? `${delta}h off` : "No change";
-    return `<div class="sw-row">
-      <div class="sw-label"><span>${esc(f)}</span>${isFailed ? `<span class="tag fail">Failed</span>` : ""}</div>
-      <div class="sw-track">${segs.join("")}</div>
-      <div class="sw-total ${totalCls}">${totalTxt}</div>
+  const listEl = $("#ch-wi-plan");
+  listEl.innerHTML = items.map(it => {
+    const spark = it.row.map((v, h) => `<i class="${codeCls[v]}" title="${String(h).padStart(2, "0")}:00 — ${codeWord[v]}"></i>`).join("");
+    const badge = it.isFailed ? `<span class="tag fail">Failed</span>`
+      : it.delta > 0 ? `<span class="tag fail">+${it.delta}h off</span>`
+      : it.delta < 0 ? `<span class="tag pass">${it.delta}h off</span>`
+      : it.changed > 0 ? `<span class="tag warn">Shifted</span>`
+      : `<span class="tag">No change</span>`;
+
+    const added = spansOf(it.row, 2);
+    const restored = spansOf(it.row, 1);
+    const same = spansOf(it.row, 3);
+    const detailRows = [];
+    if (added.length) detailRows.push(`<div class="wi-diff-group"><span class="wi-diff-group-lbl add">Added switch-offs</span><div class="fs-windows">${added.map(w => `<span class="fs-win">${w}</span>`).join("")}</div></div>`);
+    if (restored.length) detailRows.push(`<div class="wi-diff-group"><span class="wi-diff-group-lbl rem">Restored (now ON)</span><div class="fs-windows">${restored.map(w => `<span class="fs-win">${w}</span>`).join("")}</div></div>`);
+    if (same.length) detailRows.push(`<div class="wi-diff-group"><span class="wi-diff-group-lbl same">Unchanged off</span><div class="fs-windows">${same.map(w => `<span class="fs-win">${w}</span>`).join("")}</div></div>`);
+    if (!detailRows.length) detailRows.push(`<div class="muted">Powered ON all 24 hours in both plans.</div>`);
+
+    return `<div class="wi-diff-item">
+      <button type="button" class="wi-diff-row" aria-expanded="false">
+        <span class="wi-diff-id">${esc(it.f)}</span>
+        <span class="wi-diff-hrs">${it.baseOff}h → <b>${it.scenOff}h</b> off</span>
+        <div><div class="wi-spark">${spark}</div><div class="wi-diff-axis"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div></div>
+        <span class="wi-diff-delta">${badge}</span>
+        <span class="wi-diff-chev" aria-hidden="true">▾</span>
+      </button>
+      <div class="wi-diff-detail" hidden>${detailRows.join("")}</div>
     </div>`;
   }).join("");
 
-  $("#ch-wi-plan").innerHTML = `<div class="sw-grid">
-    <div class="sw-row sw-row-head">
-      <div class="sw-label muted">Feeder</div>
-      <div class="sw-hours-wrap"><div class="sw-hours-title">Hours</div><div class="sw-hours">${headHours}</div></div>
-      <div class="sw-total muted">Change</div>
-    </div>
-    <div class="sw-body">
-      <div class="sw-guides" aria-hidden="true"><span></span><div class="sw-guide-cols">${guideCols}</div><span></span></div>
-      ${rowsHtml}
-    </div>
-  </div>`;
+  $$(".wi-diff-row", listEl).forEach(btn => btn.onclick = () => {
+    const item = btn.closest(".wi-diff-item");
+    const detail = $(".wi-diff-detail", item);
+    const open = !item.classList.contains("open");
+    item.classList.toggle("open", open);
+    btn.setAttribute("aria-expanded", String(open));
+    detail.hidden = !open;
+  });
 }
 
 /* ------------------------------------------------------------------ assistant */
