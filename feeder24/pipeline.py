@@ -272,23 +272,49 @@ def train(data_root="data", fast=False, test_dir_for_supply="data/test"):
     w = feeders["priority_weight"].to_numpy(float)
     crit = feeders["critical"].to_numpy(int)
     stations = np.unique(st)
+    commissioned = pd.to_datetime(feeders["commissioned"]).to_numpy()
+
+    def day_arrays(t):
+        """Forecast and clean actuals [24, nf] for day t; feeders not yet commissioned count as 0 / 0."""
+        fc = pred_by_t[t].copy()
+        tr = panel.clean[t].copy()
+        gone = commissioned > np.datetime64(panel.dates[t])
+        fc[:, gone] = 0.0
+        tr[:, gone] = 0.0
+        return fc, tr
+
     # station-level forecast error per hour, summed over the station's feeders so errors that move together
-    # (a day hotter than forecast) are not averaged away. Warm months only (test is Jul-Oct); 3-hour smoothing.
+    # (a day hotter than forecast) are not averaged away. Afternoon/evening hours are often masked for some
+    # feeders (shed + pick-up), so the station error is measured on the feeders that are clean and scaled up to
+    # the whole station, provided they carry >= 50% of its forecast load. Warm months only; 3-hour smoothing.
     warm = [i for i, t in enumerate(tlist) if panel.dates[t].month in (5, 6, 7, 8, 9, 10)]
-    sigma = {}
+    sigma, coverage_days = {}, {}
+    ratio_pool = {}                    # per feeder-hour: actual / forecast on clean warm hours (for the backtest)
     for s in stations:
         sel = st == s
         E = []
         for i in warm:
-            t = tlist[i]
-            true = panel.clean[t][:, sel]
-            all_on = ~np.isnan(true).any(axis=1)
-            E.append(np.where(all_on, np.nansum(true - pred_by_t[t][:, sel], axis=1), np.nan))
-        sd = np.nanstd(np.array(E), axis=0)
+            fc, tr = day_arrays(tlist[i])
+            fc, tr = fc[:, sel], tr[:, sel]
+            ok = ~np.isnan(tr)
+            tot = fc.sum(axis=1)
+            cov = np.where(tot > 0, (fc * ok).sum(axis=1) / np.maximum(tot, 1e-9), 0)
+            err = np.where(ok, tr - fc, 0).sum(axis=1) / np.maximum(cov, 1e-9)
+            E.append(np.where(cov >= 0.5, err, np.nan))
+        E = np.array(E)
+        coverage_days[s] = np.sum(~np.isnan(E), axis=0).tolist()
+        sd = np.nanstd(E, axis=0)
         sd = np.where(np.isnan(sd), np.nanmean(sd), sd)
         sigma[s] = (np.roll(sd, 1) + sd + np.roll(sd, -1)) / 3
+    for i in warm:
+        fc, tr = day_arrays(tlist[i])
+        ok = ~np.isnan(tr) & (fc > 0.05)
+        for h, j in zip(*np.where(ok)):
+            ratio_pool.setdefault((j, h), []).append(tr[h, j] / fc[h, j])
     metrics["c_station_sigma_mw"] = {s: [round(float(x), 3) for x in v] for s, v in sigma.items()}
+    metrics["c_sigma_days_per_hour"] = coverage_days
     log("station error sigma (MW, mean over hours):", {s: round(float(v.mean()), 3) for s, v in sigma.items()})
+    log("days used per hour (min):", {s: int(min(v)) for s, v in coverage_days.items()})
 
     cand = [i for i, t in enumerate(tlist) if panel.dates[t].month in (6, 7, 8, 9, 10)]
     pick = rng.choice(cand, size=min(12 if fast else 30, len(cand)), replace=False)
@@ -296,9 +322,26 @@ def train(data_root="data", fast=False, test_dir_for_supply="data/test"):
     cases = []
     for i in pick:
         t = tlist[i]
-        fc = pred_by_t[t].T                                   # [nf, 24] out-of-fold forecast
-        true = panel.clean[t].T.copy()
-        true = np.where(np.isnan(true), fc, true)             # masked hours -> forecast
+        fcd, trd = day_arrays(t)
+        # real demand for masked (shed / tripped) hours is unknown: use the forecast times the error the clean
+        # feeders of the same station showed that hour (keeps the station-wide error), or, if none were clean,
+        # a historical actual/forecast ratio for that feeder and hour. Never zero error.
+        true = trd.copy()
+        for s in stations:
+            sel = np.where(st == s)[0]
+            for h in range(24):
+                ok = ~np.isnan(trd[h, sel])
+                miss = sel[~ok]
+                if not len(miss):
+                    continue
+                fsum = fcd[h, sel[ok]].sum()
+                if ok.any() and fsum > 0.5:
+                    true[h, miss] = fcd[h, miss] * trd[h, sel[ok]].sum() / fsum
+                else:
+                    for j in miss:
+                        pool = ratio_pool.get((j, h))
+                        true[h, j] = fcd[h, j] * (pool[rng.integers(len(pool))] if pool else 1.0)
+        fc, true = fcd.T, true.T
         prof = np.nanmean(panel.clean[t - 7:t], axis=0)
         for s in stations:
             sel = st == s
@@ -309,20 +352,33 @@ def train(data_root="data", fast=False, test_dir_for_supply="data/test"):
                     r = rng.uniform(0.75, 1.0, 24)
                 avail = r * np.nansum(prof[:, sel], axis=1)
                 cases.append((s, (fc[sel], true[sel], avail, w[sel], crit[sel])))
-    # planning load = forecast x (1 + k2) + k1 x sigma[station, hour]: only two numbers are tuned
-    grid = [(k2, k1) for k2 in [0.0, 0.02, 0.04] for k1 in [0.0, 0.5, 1.0, 1.5]] if not fast else \
-        [(k2, k1) for k2 in [0.0, 0.03] for k1 in [0.0, 1.0]]
+    # planning load = forecast x (1 + k2) + k1 x sigma[station, hour]: only two numbers are tuned.
+    # The setting currently in production (its own sigma) competes on the same cases, so a change must beat it.
+    grid = [(k2, k1, "new") for k2 in [0.02, 0.04, 0.06, 0.08, 0.10] for k1 in [0.0, 0.5, 1.0]] if not fast else \
+        [(k2, k1, "new") for k2 in [0.0, 0.04] for k1 in [0.0, 1.0]]
+    sig_sets = {"new": sigma}
+    prev_path = ART / "bundle.joblib"
+    if prev_path.exists():
+        prev = joblib.load(prev_path)
+        if "sigma" in prev:
+            sig_sets["current"] = prev["sigma"]
+            grid.append((float(prev["margin"]), float(prev["k_sigma"]), "current"))
     res = {}
     zero_cost = None
-    for k2, k1 in grid:
-        out = Parallel(n_jobs=-1)(delayed(_bt_one)(*c, k2, k1 * sigma[s]) for s, c in cases)
-        res[(k2, k1)] = float(np.mean([o[0] for o in out]))
+    for k2, k1, which in grid:
+        sg = sig_sets[which]
+        out = Parallel(n_jobs=-1)(delayed(_bt_one)(*c, k2, k1 * np.asarray(sg.get(s, np.zeros(24)))) for s, c in cases)
+        res[(k2, k1, which)] = float(np.mean([o[0] for o in out]))
         zero_cost = float(np.mean([o[1] for o in out]))
-        log(f"  k2(margin)={k2:.2f} k1(sigma)={k1:.1f}  mean cost/station-day={res[(k2, k1)]:.1f}  (shed-nothing {zero_cost:.1f})")
+        log(f"  {which:7s} margin={k2:.2f} k_sigma={k1:.1f}  mean cost/station-day={res[(k2, k1, which)]:.1f}  (shed-nothing {zero_cost:.1f})")
     best = min(res, key=res.get)
-    metrics["c_backtest"] = dict(margin=best[0], k_sigma=best[1], mean_cost=res[best], shed_nothing_cost=zero_cost,
-                                 n_station_days=len(cases), grid={f"{k[0]}|{k[1]}": v for k, v in res.items()})
-    log("C best: margin", best[0], "k_sigma", best[1], res[best], "vs", zero_cost)
+    sigma = sig_sets[best[2]]
+    cur = [k for k in res if k[2] == "current"]
+    metrics["c_backtest"] = dict(margin=best[0], k_sigma=best[1], sigma_source=best[2], mean_cost=res[best],
+                                 current_setting_cost=res[cur[0]] if cur else None, shed_nothing_cost=zero_cost,
+                                 n_station_days=len(cases), grid={f"{k[0]}|{k[1]}|{k[2]}": v for k, v in res.items()})
+    log("C best:", best, res[best], "| current setting:", res[cur[0]] if cur else None, "| shed nothing:", zero_cost)
+    best = best[:2]
 
     # ------------------------------------------------------------------ diagnostics for the "Model quality" page
     log("diagnostics: train fit, forward test, out-of-fold predictions")
@@ -357,7 +413,7 @@ def train(data_root="data", fast=False, test_dir_for_supply="data/test"):
         fit["a_forward_mean_pred"], fit["a_forward_rate"] = float(pa.mean()), float(ya[tea].mean())
     metrics["fit_check"] = fit
     log("fit check:", {k: round(v, 4) for k, v in fit.items()})
-    joblib.dump(dict(b=diag_b, a=diag_a, fit=fit, c_grid={f"{k[0]}|{k[1]}": v for k, v in res.items()},
+    joblib.dump(dict(b=diag_b, a=diag_a, fit=fit, c_grid={f"{k[0]}|{k[1]}": v for k, v in res.items() if k[2] == "new"},
                      c_best=best, c_zero=zero_cost, sigma=sigma, threshold=thr,
                      a_importance=pd.Series(model_a.feature_importances_, colsa).sort_values(ascending=False)),
                 ART / "diagnostics.joblib", compress=3)
