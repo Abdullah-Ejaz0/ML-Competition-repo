@@ -625,50 +625,64 @@ async function renderStation() {
 
   renderSeriesBar();
   drawStLoad();
-  // Clean 24-hour Gantt-style Switching Plan
+  // Clean 24-hour Gantt-style Switching Plan (mutually exclusive ON/OFF segments)
   const planEl = $("#ch-st-plan");
   const hourTotals = HOURS.map(h => s.plan.reduce((acc, row) => acc + row[h], 0));
-  const ticksHtml = HOURS.map(() => `<span class="sw-tick"></span>`).join("");
+  const maxHourOff = Math.max(1, ...hourTotals);
 
   const feederRowsHtml = s.feeders.map((f, i) => {
     const row = s.plan[i];
     const isCrit = Boolean(s.critical[i]);
     const totalOff = row.reduce((a, b) => a + b, 0);
-    // Merge contiguous OFF hours into labeled blocks
-    const blocks = [];
-    let h = 0;
-    while (h < 24) {
-      if (row[h]) {
+    let segmentsHtml = "";
+    if (isCrit) {
+      segmentsHtml = `<div class="sw-seg crit" style="grid-column:span 24">★ Critical — always powered</div>`;
+    } else {
+      const segs = [];
+      let h = 0;
+      while (h < 24) {
+        const isOff = Boolean(row[h]);
         const start = h;
-        let savedMw = 0;
-        while (h < 24 && row[h]) { savedMw += s.forecast[i][h]; h++; }
+        let mwh = 0;
+        while (h < 24 && Boolean(row[h]) === isOff) { mwh += s.forecast[i][h]; h++; }
         const span = h - start;
-        const leftPct = (start / 24) * 100;
-        const widthPct = (span / 24) * 100;
         const rangeTxt = `${String(start).padStart(2, "0")}:00–${String(h).padStart(2, "0")}:00`;
-        const shortTxt = span >= 2 ? `${String(start).padStart(2, "0")}–${String(h).padStart(2, "0")}` : `${String(start).padStart(2, "0")}h`;
-        blocks.push(`<div class="sw-block" style="left:calc(${leftPct}% + 2px);width:calc(${widthPct}% - 4px)" title="${esc(labels[i])} switched OFF ${rangeTxt} (${span}h · ~${fmt(savedMw, 1)} MWh shed)">${shortTxt}</div>`);
-      } else h++;
+        if (isOff) {
+          const shortTxt = span >= 2 ? `${String(start).padStart(2, "0")}–${String(h).padStart(2, "0")}` : `${String(start).padStart(2, "0")}h`;
+          segs.push(`<div class="sw-seg off" style="grid-column:span ${span}" title="${esc(labels[i])} switched OFF ${rangeTxt} (${span}h · ~${fmt(mwh, 1)} MWh shed)">${shortTxt}</div>`);
+        } else {
+          segs.push(`<div class="sw-seg on" style="grid-column:span ${span}" title="${esc(labels[i])} powered ON ${rangeTxt} (${span}h)"></div>`);
+        }
+      }
+      segmentsHtml = segs.join("");
     }
     const totalCls = isCrit ? "crit" : totalOff ? "off" : "on";
     const totalTxt = isCrit ? "Protected" : totalOff ? `${totalOff}h off` : "Always ON";
     return `<div class="sw-row">
       <div class="sw-label" title="${esc(labels[i])} (${esc(s.category[i])})"><span>${esc(labels[i])}</span><span class="sw-cat">${esc(s.category[i])}</span></div>
-      <div class="sw-track${isCrit ? " crit" : ""}">${ticksHtml}${blocks.join("")}${isCrit ? `<span class="sw-prot-note">★ Critical — never shed</span>` : ""}</div>
+      <div class="sw-track">${segmentsHtml}</div>
       <div class="sw-total ${totalCls}">${totalTxt}</div>
     </div>`;
   }).join("");
 
   const headHours = HOURS.map(h => `<span>${String(h).padStart(2, "0")}</span>`).join("");
-  const footCounts = hourTotals.map((cnt, h) => {
+  const footBars = hourTotals.map((cnt, h) => {
+    const pctH = cnt ? Math.max(18, Math.round((cnt / maxHourOff) * 100)) : 8;
     const cls = cnt >= 3 ? "hot" : cnt >= 1 ? "warm" : "";
-    return `<span class="sw-cnt ${cls}" title="${cnt} feeder${cnt === 1 ? "" : "s"} off at ${String(h).padStart(2, "0")}:00">${cnt || "·"}</span>`;
+    return `<div class="sw-bar-col ${cls}" title="${String(h).padStart(2, "0")}:00 — ${cnt} of ${s.feeders.length} feeders switched off">
+      <span class="sw-bar-num">${cnt || ""}</span>
+      <span class="sw-bar-fill" style="height:${pctH}%"></span>
+    </div>`;
   }).join("");
 
   planEl.innerHTML = `<div class="sw-grid">
     <div class="sw-row sw-row-head"><div class="sw-label muted">Feeder</div><div class="sw-hours">${headHours}</div><div class="sw-total muted">Total</div></div>
     ${feederRowsHtml}
-    <div class="sw-row sw-row-foot"><div class="sw-label muted">Feeders off</div><div class="sw-foot-counts">${footCounts}</div><div class="sw-total muted">${off} fh</div></div>
+    <div class="sw-row sw-row-foot">
+      <div class="sw-foot-label"><strong>Off per hour</strong><span>out of ${s.feeders.length} feeders</span></div>
+      <div class="sw-foot-bars">${footBars}</div>
+      <div class="sw-total muted">${off}h total</div>
+    </div>
   </div>`;
   const head = HOURS.map(h => s.supply[h] - s.drawn.reduce((a, f) => a + f[h], 0));
   plot("ch-st-head", [{ type: "bar", x: HOURS, y: head, marker: { color: head.map(v => v < 0 ? c.red : v < 1 ? c.amber : c.green) },

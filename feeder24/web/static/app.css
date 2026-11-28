@@ -238,28 +238,28 @@ main { margin-left: var(--rail); padding: calc(var(--top) + 24px) 28px 48px; max
 .sw-label { display: flex; align-items: center; gap: 6px; font-family: var(--display); font-weight: 600; font-size: .92rem; white-space: nowrap; }
 .sw-label .sw-cat { font-family: var(--body); font-weight: 400; font-size: .72rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
 .sw-hours { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); font-family: var(--display); font-size: .74rem; color: var(--muted); text-align: center; }
-.sw-track { position: relative; height: 30px; border-radius: 6px; background: var(--green-soft); border: 1px solid color-mix(in srgb, var(--green) 22%, transparent);
-  display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); overflow: hidden; }
-.sw-track.crit { background: var(--blue-soft); border-color: color-mix(in srgb, var(--blue) 28%, transparent); }
-.sw-tick { border-right: 1px solid color-mix(in srgb, var(--ink) 6%, transparent); height: 100%; }
-.sw-tick:nth-child(6n) { border-right-color: color-mix(in srgb, var(--ink) 16%, transparent); }
-.sw-tick:last-child { border-right: 0; }
-.sw-block { position: absolute; top: 3px; bottom: 3px; border-radius: 4px; background: var(--red); color: #fff;
-  display: flex; align-items: center; justify-content: center; font: 600 .72rem var(--display); font-variant-numeric: tabular-nums;
-  letter-spacing: .01em; box-shadow: 0 1px 3px rgba(0, 0, 0, .14); cursor: default; overflow: hidden; white-space: nowrap; padding: 0 3px;
-  transition: filter .12s ease, transform .12s ease; }
-.sw-block:hover { filter: brightness(1.08); transform: scaleY(1.06); z-index: 2; }
-.sw-prot-note { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: .75rem; font-weight: 600;
-  color: var(--blue); pointer-events: none; letter-spacing: .02em; }
+.sw-track { height: 30px; display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 2px; align-items: stretch; }
+.sw-seg { border-radius: 5px; display: flex; align-items: center; justify-content: center; font: 600 .72rem var(--display);
+  font-variant-numeric: tabular-nums; overflow: hidden; white-space: nowrap; padding: 0 3px; transition: filter .12s ease; }
+.sw-seg.on { background: var(--green-soft); border: 1px solid color-mix(in srgb, var(--green) 24%, transparent); }
+.sw-seg.crit { background: var(--blue-soft); border: 1px solid color-mix(in srgb, var(--blue) 30%, transparent); color: var(--blue); font-size: .76rem; }
+.sw-seg.off { background: var(--red); color: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .12); cursor: default; }
+.sw-seg.off:hover { filter: brightness(1.08); }
 .sw-total { text-align: right; font-family: var(--display); font-variant-numeric: tabular-nums; font-size: .8rem; font-weight: 600; white-space: nowrap; }
 .sw-total.off { color: var(--red); }
 .sw-total.on { color: var(--green); }
 .sw-total.crit { color: var(--blue); }
-.sw-foot-counts { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 2px; text-align: center;
-  font-family: var(--display); font-size: .74rem; font-variant-numeric: tabular-nums; }
-.sw-cnt { padding: 2px 0; border-radius: 4px; color: var(--muted); }
-.sw-cnt.hot { background: var(--red-soft); color: var(--red); font-weight: 700; }
-.sw-cnt.warm { background: var(--amber-soft); color: var(--amber); font-weight: 600; }
+.sw-foot-label { display: flex; flex-direction: column; line-height: 1.2; }
+.sw-foot-label strong { font-family: var(--display); font-size: .82rem; color: var(--ink); font-weight: 600; }
+.sw-foot-label span { font-size: .72rem; color: var(--muted); }
+.sw-foot-bars { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 3px; align-items: end; height: 36px; }
+.sw-bar-col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 2px; }
+.sw-bar-num { font-family: var(--display); font-size: .7rem; font-variant-numeric: tabular-nums; color: var(--muted); line-height: 1; }
+.sw-bar-fill { width: 100%; border-radius: 3px 3px 1px 1px; background: var(--line); min-height: 3px; transition: height .2s ease; }
+.sw-bar-col.warm .sw-bar-fill { background: var(--amber); }
+.sw-bar-col.warm .sw-bar-num { color: var(--amber); font-weight: 600; }
+.sw-bar-col.hot .sw-bar-fill { background: var(--red); }
+.sw-bar-col.hot .sw-bar-num { color: var(--red); font-weight: 700; }
 
 /* ---------- KPI band ---------- */
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin: 0 0 18px; background: var(--panel);
