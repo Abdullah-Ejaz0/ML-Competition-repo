@@ -386,24 +386,52 @@ function loadColor(pct, overloaded, c) {
 }
 
 function substationSvg(col, c) {
-  return `<svg class="st-pick-illus" viewBox="0 0 120 56" aria-hidden="true">
-    <!-- 132 kV incoming line & tower cap -->
-    <line x1="12" y1="6" x2="108" y2="6" stroke="${c.line}" stroke-width="2.5" stroke-linecap="round"/>
-    <line x1="60" y1="6" x2="60" y2="15" stroke="${col.fg}" stroke-width="2.2"/>
-    <!-- Substation building / transformer bay -->
-    <rect x="28" y="15" width="64" height="24" rx="5" fill="${col.bg}" stroke="${col.fg}" stroke-width="1.6"/>
-    <!-- Transformer dual-coil symbol -->
-    <circle cx="53" cy="27" r="6.5" fill="none" stroke="${col.fg}" stroke-width="1.8"/>
-    <circle cx="67" cy="27" r="6.5" fill="none" stroke="${col.fg}" stroke-width="1.8"/>
-    <!-- Status indicator LED -->
-    <circle cx="84" cy="21" r="2.5" fill="${col.fg}"/>
-    <!-- Outgoing 11 kV feeder lines -->
-    <line x1="40" y1="39" x2="40" y2="51" stroke="${c.muted}" stroke-width="1.8" stroke-linecap="round"/>
-    <line x1="60" y1="39" x2="60" y2="51" stroke="${c.muted}" stroke-width="1.8" stroke-linecap="round"/>
-    <line x1="80" y1="39" x2="80" y2="51" stroke="${c.muted}" stroke-width="1.8" stroke-linecap="round"/>
-    <circle cx="40" cy="51" r="2.2" fill="${col.fg}"/>
-    <circle cx="60" cy="51" r="2.2" fill="${col.fg}"/>
-    <circle cx="80" cy="51" r="2.2" fill="${col.fg}"/>
+  return `<svg class="st-pick-illus" viewBox="0 0 160 68" aria-hidden="true">
+    <!-- Ground line -->
+    <line x1="8" y1="62" x2="152" y2="62" stroke="${c.line}" stroke-width="2" stroke-linecap="round"/>
+    <!-- 132 kV Transmission Pylon (left) -->
+    <g stroke="${c.muted}" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M24 62 L32 10 L40 62"/>
+      <line x1="20" y1="20" x2="44" y2="20"/>
+      <line x1="22" y1="30" x2="42" y2="30"/>
+      <path d="M27 42 L37 42 M26 52 L38 52 M28 30 L36 42 M36 30 L28 42 M26 42 L38 52 M38 42 L26 52"/>
+    </g>
+    <!-- Swooping overhead power lines to transformer bushings -->
+    <path d="M44 20 Q58 26 68 23" fill="none" stroke="${col.fg}" stroke-width="1.4" stroke-dasharray="3 2"/>
+    <path d="M42 30 Q62 34 80 23" fill="none" stroke="${col.fg}" stroke-width="1.4"/>
+    <!-- Power Transformer with HV ceramic bushings & cooling fins (center) -->
+    <g>
+      <!-- 3 HV Bushings -->
+      <line x1="68" y1="22" x2="68" y2="33" stroke="${col.fg}" stroke-width="2.4" stroke-linecap="round"/>
+      <line x1="76" y1="20" x2="76" y2="33" stroke="${col.fg}" stroke-width="2.4" stroke-linecap="round"/>
+      <line x1="84" y1="22" x2="84" y2="33" stroke="${col.fg}" stroke-width="2.4" stroke-linecap="round"/>
+      <line x1="65" y1="26" x2="71" y2="26" stroke="${col.fg}" stroke-width="1.3"/>
+      <line x1="73" y1="25" x2="79" y2="25" stroke="${col.fg}" stroke-width="1.3"/>
+      <line x1="81" y1="26" x2="87" y2="26" stroke="${col.fg}" stroke-width="1.3"/>
+      <!-- Main transformer tank -->
+      <rect x="60" y="33" width="32" height="29" rx="3" fill="${col.bg}" stroke="${col.fg}" stroke-width="1.7"/>
+      <!-- Cooling radiator fins -->
+      <line x1="66" y1="38" x2="66" y2="57" stroke="${col.fg}" stroke-width="1.4" opacity=".65"/>
+      <line x1="71" y1="38" x2="71" y2="57" stroke="${col.fg}" stroke-width="1.4" opacity=".65"/>
+      <line x1="81" y1="38" x2="81" y2="57" stroke="${col.fg}" stroke-width="1.4" opacity=".65"/>
+      <line x1="86" y1="38" x2="86" y2="57" stroke="${col.fg}" stroke-width="1.4" opacity=".65"/>
+      <!-- Center lightning bolt -->
+      <path d="M77.5 39 L72.5 48 H76 L74.5 55 L79.5 46 H76 Z" fill="${col.fg}"/>
+    </g>
+    <!-- Bus duct connecting transformer to switchgear house -->
+    <line x1="92" y1="45" x2="104" y2="45" stroke="${col.fg}" stroke-width="2.2"/>
+    <!-- Switchgear / Control House (right) -->
+    <g>
+      <rect x="104" y="29" width="38" height="33" rx="2.5" fill="${c.panel2}" stroke="${c.muted}" stroke-width="1.5"/>
+      <rect x="102" y="26" width="42" height="4" rx="1.5" fill="${c.muted}"/>
+      <!-- Control room windows & switchgear door -->
+      <rect x="110" y="36" width="10" height="8" rx="1" fill="${col.bg}" stroke="${col.fg}" stroke-width="1.2"/>
+      <rect x="125" y="36" width="11" height="8" rx="1" fill="${col.bg}" stroke="${col.fg}" stroke-width="1.2"/>
+      <rect x="112" y="49" width="9" height="13" rx="1" fill="${c.panel}" stroke="${c.muted}" stroke-width="1.2"/>
+      <!-- Status beacon on roof -->
+      <circle cx="136" cy="22" r="3" fill="${col.fg}"/>
+      <line x1="136" y1="25" x2="136" y2="26" stroke="${c.muted}" stroke-width="1.5"/>
+    </g>
   </svg>`;
 }
 
